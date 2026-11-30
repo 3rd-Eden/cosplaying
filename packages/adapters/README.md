@@ -43,12 +43,12 @@ The session prompt uses `{modelGuidance}` from the selected adapter. Its model s
 | --- | --- |
 | Claude Code | `params.model`, `message.model`, or `attachment.identity.modelId` in the current JSONL transcript. |
 | Codex | `payload.state.model.model` or `payload.thread_settings.model` in the current file under `~/.codex/sessions`. |
-| Cursor | `model_id` or the legacy `model` field. `transcript_path` locates the current JSONL transcript. |
+| Cursor | `model_id` or the legacy `model` field, and `transcript_path`. Router labels such as `auto-smart` are unresolved; fall back to the system-prompt runtime model, then `Cursor`. |
 | Gemini CLI | `transcript_path` locates the current session JSON transcript. |
 | Pi | Uses the shared session transcript guidance. The `session-start` extension call does not pass a model field to `agent-hook`. |
 | OpenCode | Uses the shared session transcript guidance. The `session-start` extension call does not pass a model field to `agent-hook`. |
 
-The shared guidance says to use the latest model ID for this session. If the session has no model ID, use the agent's self-reported name. If the agent has no self-reported name, use the harness name. It does not ask the user. Custom adapters can override `modelGuidance()`. The built-in session prompt includes this text. A custom `prompts.session` template must include `{modelGuidance}` to show it.
+The shared guidance says to use the latest model ID for this session. If the session has no model ID, use the agent's self-reported name. If the agent has no self-reported name, use the harness name. It does not ask the user. Cursor overrides that fallback: unresolved router labels and missing transcript IDs use the true runtime model from the system prompt, not a persona or cosplay name, and not a subagent catalog entry. Custom adapters can override `modelGuidance()`. The built-in session prompt includes this text. A custom `prompts.session` template must include `{modelGuidance}` to show it.
 
 Pi and OpenCode load standalone JavaScript extensions. Each generated file contains its own process runner. Pi uses the active model ID when available. OpenCode uses `COSPLAYING_MODEL` or its harness label.
 

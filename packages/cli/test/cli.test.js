@@ -238,11 +238,15 @@ test('session prompts include model lookup guidance for every harness', (t) => {
   const cursor = runCli(['agent-hook', 'cursor', 'sessionStart'], context, '{}');
   assert.equal(cursor.status, 0, cursor.stderr);
   const cursorPrompt = JSON.parse(cursor.stdout).additional_context;
-  assert.match(cursorPrompt, /self-reported agent name/);
+  assert.doesNotMatch(cursorPrompt, /self-reported agent name/);
   assert.match(cursorPrompt, /use the harness name, Cursor/);
   assert.match(cursorPrompt, /Do not ask the user for a model name/);
   assert.match(cursorPrompt, /model_id/);
   assert.match(cursorPrompt, /transcript_path/);
+  assert.match(cursorPrompt, /auto-smart/);
+  assert.match(cursorPrompt, /powered by/);
+  assert.match(cursorPrompt, /persona or cosplay/);
+  assert.match(cursorPrompt, /subagent or model-option catalogs/);
 
   const codex = runCli(['agent-hook', 'codex', 'SessionStart'], context, '{}');
   assert.equal(codex.status, 0, codex.stderr);

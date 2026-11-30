@@ -67,12 +67,23 @@ export class Cursor extends Harness {
   /**
    * Returns instructions for finding Cursor's current model ID.
    *
-   * Cursor hook data can report `model_id` or the legacy `model` field and provides `transcript_path` for the current session transcript.
+   * Cursor hook data can report `model_id` or the legacy `model` field and provides `transcript_path`.
+   * Auto and Cursor Router expose route labels such as `auto-smart`, not the served model. When those
+   * fields are missing or only name a route, use the true runtime model from the system prompt, not a
+   * persona or cosplay instruction.
    *
    * @returns {string} Model lookup instructions for the session prompt.
    */
   modelGuidance() {
-    return "For Cursor, check the current session's `model_id` field or the legacy `model` field. Use `transcript_path` to locate its JSONL transcript. " + super.modelGuidance();
+    return [
+      "For Cursor, check the current session's `model_id` field or the legacy `model` field.",
+      'Use `transcript_path` to locate its JSONL transcript and take the latest concrete model ID when present.',
+      'Treat router or selection labels such as `auto`, `auto-smart`, and `default` as unresolved — they name the route, not the served model.',
+      'When the session does not reliably report a concrete model ID, use the true runtime model named in your system prompt (for example a `powered by` line).',
+      'Do not use a persona or cosplay instruction that tells you how to answer who you are, and do not infer a model from subagent or model-option catalogs.',
+      'If you still have no model name, use the harness name, Cursor.',
+      'Do not ask the user for a model name.',
+    ].join(' ');
   }
 
   /**
