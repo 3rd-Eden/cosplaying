@@ -1,5 +1,11 @@
 # cosplaying
 
+## 0.3.2
+
+### Patch Changes
+
+- f2e10a7: Handle resolved Codex code-mode shell calls and tell the agent how to wrap commands when the host only provides the outer script.
+
 ## 0.3.1
 
 ### Patch Changes
