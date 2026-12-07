@@ -1,5 +1,36 @@
 import path from 'node:path';
+import { parse } from 'acorn';
+import { ancestor } from 'acorn-walk';
 import { Harness } from './harness.js';
+
+const EXEC_COMMAND = new Set(['exec_command', 'functions.exec_command']);
+const CODE_MODE = new Set(['exec', 'functions.exec']);
+
+function staticValue(node) {
+  if (node.type === 'Literal') return node.value;
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0].value.cooked;
+  return undefined;
+}
+
+function propertyName(key, computed) {
+  return !computed && key.type === 'Identifier' ? key.name : staticValue(key);
+}
+
+function literalCommand(args) {
+  if (args?.type !== 'ObjectExpression') return undefined;
+  // Read backward so a later property or spread can override an earlier cmd.
+  for (const property of args.properties.toReversed()) {
+    if (property.type === 'SpreadElement') return undefined;
+    const name = propertyName(property.key, property.computed);
+    if (name === undefined) return undefined;
+    if (name === 'cmd') {
+      if (property.kind !== 'init') return undefined;
+      const value = staticValue(property.value);
+      return typeof value === 'string' ? value : undefined;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Codex adapter.
@@ -39,13 +70,13 @@ export class Codex extends Harness {
   /**
    * Reports whether a Codex tool name carries a shell command.
    *
-   * `exec_command` uses `cmd` instead of `command`. The other names use the base command field.
+   * Unified exec uses `cmd`, Bash uses `command`, and code mode supplies a script.
    *
    * @param {string} name Tool name from the hook payload.
-   * @returns {boolean} True for `Bash`, `bash`, and `exec_command`.
+   * @returns {boolean} True for Bash, unified exec, and code mode.
    */
   matchesShellTool(name) {
-    return name === 'Bash' || name === 'bash' || name === 'exec_command';
+    return name === 'Bash' || name === 'bash' || EXEC_COMMAND.has(name) || CODE_MODE.has(name);
   }
 
   /**
@@ -58,7 +89,7 @@ export class Codex extends Harness {
    */
   extractCommand(input) {
     const toolName = input.tool_name || input.toolName || '';
-    if (toolName === 'exec_command') {
+    if (EXEC_COMMAND.has(toolName)) {
       for (const container of ['tool_input', 'toolInput']) {
         const value = input[container];
         if (value && typeof value === 'object' && typeof value.cmd === 'string') {
@@ -67,6 +98,53 @@ export class Codex extends Harness {
       }
     }
     return super.extractCommand(input);
+  }
+
+  /**
+   * Reads inspectable shell commands from a host's outer code-mode hook.
+   * Codex can rewrite resolved nested arguments. Freeform script input has no
+   * documented rewrite format, so use these commands only to decide whether to deny.
+   * @param {Record<string, unknown>} input JSON object from Codex.
+   * @returns {{commands: string[], unresolved: boolean} | null} Null for other tools.
+   */
+  inspectCodeMode(input) {
+    if (!CODE_MODE.has(input.tool_name || input.toolName)) return null;
+    const value = input.tool_input ?? input.toolInput;
+    const source = typeof value === 'string' ? value : value?.code;
+    const commands = [];
+    let unresolved = false;
+    const toolObjects = new Set(['tools']);
+    if (typeof source !== 'string') return { commands, unresolved: true };
+    try {
+      const script = parse(source, {
+        ecmaVersion: 'latest',
+        sourceType: 'module',
+        allowReturnOutsideFunction: true,
+      });
+      ancestor(script, {
+        VariableDeclarator({ id, init }) {
+          if (init?.type !== 'Identifier' || !toolObjects.has(init.name)) return;
+          if (id.type === 'Identifier') toolObjects.add(id.name);
+          if (id.type === 'ObjectPattern' && id.properties.some((property) => (
+            property.type === 'Property' && EXEC_COMMAND.has(propertyName(property.key, property.computed))
+          ))) unresolved = true;
+        },
+        MemberExpression(node, _state, ancestors) {
+          if (node.object.type !== 'Identifier' || !toolObjects.has(node.object.name)) return;
+          if (!EXEC_COMMAND.has(propertyName(node.property, node.computed))) return;
+          const call = ancestors.at(-2);
+          const command = call?.type === 'CallExpression' && call.callee === node
+            ? literalCommand(call.arguments[0])
+            : undefined;
+          if (command === undefined) unresolved = true;
+          else commands.push(command);
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      unresolved = true;
+    }
+    return { commands, unresolved };
   }
 
   /**

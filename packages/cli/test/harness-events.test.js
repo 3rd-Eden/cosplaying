@@ -179,6 +179,87 @@ test('Codex exec_command without cmd denies and does not rewrite', () => {
   });
 });
 
+test('Codex rewrites resolved code-mode shell arguments and keeps execution options', () => {
+  const context = isolated();
+  writeFileSync(path.join(context.cwd, '.cosplaying.json'), JSON.stringify({ plugins: ['git'] }));
+  const options = { workdir: context.cwd, yield_time_ms: 1000, max_output_tokens: 2000 };
+  const result = run(['agent-hook', 'codex', 'PreToolUse'], {
+    ...context,
+    input: JSON.stringify({
+      tool_name: 'functions.exec_command',
+      parent_tool_use_id: 'outer-code-cell',
+      model: 'gpt-6.2-sol',
+      tool_input: { cmd: 'git commit -m "Example"', ...options },
+    }),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  const { permissionDecision, updatedInput } = JSON.parse(result.stdout).hookSpecificOutput;
+  assert.equal(permissionDecision, 'allow');
+  const { cmd, ...preserved } = updatedInput;
+  const model = cmd.match(/hook --model-base64 (\S+) -- git commit -m "Example"$/)[1];
+  assert.equal(Buffer.from(model, 'base64url').toString('utf8'), 'gpt-6.2-sol');
+  assert.deepEqual(preserved, options);
+});
+
+test('Codex outer code-mode hooks request an explicit wrapper for routed or unresolved shell commands', () => {
+  const context = isolated();
+  writeFileSync(path.join(context.cwd, '.cosplaying.json'), JSON.stringify({ plugins: ['git'] }));
+  const batch = [
+    '// @exec: {"yield_time_ms": 1000}',
+    'text(await Promise.allSettled([',
+    '  tools.exec_command({ cmd: "rg --files" }),',
+    '  tools["exec_command"]({',
+    '    "cmd": `git commit -m "A message"`,',
+    '    workdir: "/work",',
+    '  }),',
+    ']));',
+  ].join('\n');
+  const dynamic = 'const cmd = chooseCommand(); await tools.exec_command({ cmd });';
+  const overwritten = 'await tools.exec_command({ cmd: "rg --files", ...options });';
+  const aliased = 'const t = tools; await t.exec_command({ cmd: "git commit -m Example" });';
+  const destructured = 'const { exec_command: sh } = tools; await sh({ cmd: "git commit -m Example" });';
+  const inputs = [
+    { tool_name: 'functions.exec', tool_input: batch },
+    { toolName: 'functions.exec', toolInput: { code: batch, yield_time_ms: 1000 } },
+    { tool_name: 'exec', tool_input: dynamic },
+    { tool_name: 'functions.exec', tool_input: overwritten },
+    { tool_name: 'functions.exec', tool_input: aliased },
+    { tool_name: 'functions.exec', tool_input: destructured },
+  ];
+  for (const input of inputs) {
+    const result = run(['agent-hook', 'codex', 'PreToolUse'], { ...context, input: JSON.stringify(input) });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    const decision = JSON.parse(result.stdout).hookSpecificOutput;
+    assert.equal(decision.permissionDecision, 'deny');
+    assert.match(decision.permissionDecisionReason, /hook --harness codex --model <current model ID> --/);
+    assert.equal(Object.hasOwn(decision, 'updatedInput'), false);
+  }
+});
+
+test('Codex outer code-mode hooks allow unrelated tools, unrouted reads, and explicitly wrapped commands', () => {
+  const context = isolated();
+  writeFileSync(path.join(context.cwd, '.cosplaying.json'), JSON.stringify({ plugins: ['git'] }));
+  const code = [
+    '// tools.exec_command({ cmd: "git commit -m ignored" })',
+    `text("tools.exec_command({ cmd: 'git commit -m ignored' })");`,
+    'const { mcp__files__read: read } = tools;',
+    'await Promise.all([',
+    '  read({ path: "data.json" }),',
+    '  tools.exec_command({ cmd: "rg --files" }),',
+    '  tools.exec_command({ ...options, cmd: "cosplaying hook --harness codex --model gpt-6.2-sol -- git commit -m Example" }),',
+    ']);',
+  ].join('\n');
+  const result = run(['agent-hook', 'codex', 'PreToolUse'], {
+    ...context,
+    input: JSON.stringify({ tool_name: 'functions.exec', tool_input: code, model: 'gpt-6.2-sol' }),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout, '');
+});
+
 /**
  * Starts the CLI with a nonblocking stdin so an empty read returns `EAGAIN`.
  *
