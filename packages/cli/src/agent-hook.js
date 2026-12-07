@@ -3,7 +3,7 @@ import { annotateMarkdown, normalizeIdentity, renderTrailer } from 'cosplaying/a
 import { CosplayError } from 'cosplaying/errors';
 import { block } from 'cosplaying/plugin';
 import { loadPlugins } from './plugins.js';
-import { adapters, getAdapter } from 'cosplaying/adapters';
+import { Codex, adapters, getAdapter } from 'cosplaying/adapters';
 import { repairHookOrder } from './harness.js';
 import { commandPrefix, cliInvocation } from './paths.js';
 import { orderWarning, renderSession, retryReason } from './prompt.js';
@@ -208,8 +208,9 @@ export async function runAgentHook(id, eventName, context) {
 
   if (!harness.isPreTool(event)) return 0;
   if (!harness.isShellTool(input)) return 0;
-  const extracted = harness.extractCommand(input);
-  if (!extracted) {
+  const codeMode = harness instanceof Codex ? harness.inspectCodeMode(input) : null;
+  const extracted = codeMode ? null : harness.extractCommand(input);
+  if (!extracted && !codeMode) {
     if (harness.denyUnreadable()) {
       stdout.write(`${JSON.stringify(harness.deny('cosplaying could not read the shell command. The command was not run. Retry it through cosplaying.'))}\n`);
     }
@@ -217,13 +218,23 @@ export async function runAgentHook(id, eventName, context) {
   }
 
   const problem = repair.repaired.length > 0 || repair.conflicts.length > 0 || repair.failures.length > 0;
-  if (problem && isWrapped(extracted.command, prepared.routes, executable)) {
+  const commands = codeMode?.commands ?? [extracted.command];
+  if (problem && commands.some((command) => isWrapped(command, prepared.routes, executable))) {
     const files = [...repair.repaired, ...repair.conflicts.map((issue) => issue.file), ...repair.failures.map((issue) => issue.file)];
     stdout.write(`${JSON.stringify(harness.deny(retryReason(files, repair.repaired.length > 0 && repair.conflicts.length === 0 && repair.failures.length === 0)))}\n`);
     return 0;
   }
 
-  const rewritten = rewriteModelFlags(rewriteShellCommand(extracted.command, prepared.routes).command, model);
+  const rewrite = (command) => rewriteModelFlags(rewriteShellCommand(command, prepared.routes).command, model);
+  if (codeMode) {
+    if ((codeMode.unresolved && Object.keys(prepared.routes).length > 0) || commands.some((command) => rewrite(command) !== command)) {
+      const reason = `cosplaying requires an explicit shell command in this Codex code-mode call. Retry with a direct tools.exec_command call and a literal cmd. Prefix intercepted commands with ${executable} hook --harness codex --model <current model ID> --.`;
+      stdout.write(`${JSON.stringify(harness.deny(reason))}\n`);
+    }
+    return 0;
+  }
+
+  const rewritten = rewrite(extracted.command);
   if (rewritten === extracted.command) {
     const payload = harness.unchanged();
     if (payload) stdout.write(`${JSON.stringify(payload)}\n`);

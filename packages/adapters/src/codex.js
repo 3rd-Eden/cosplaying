@@ -1,5 +1,36 @@
 import path from 'node:path';
+import { parse } from 'acorn';
+import { ancestor, simple } from 'acorn-walk';
 import { Harness } from './harness.js';
+
+const EXEC_COMMAND = new Set(['exec_command', 'functions.exec_command']);
+const CODE_MODE = new Set(['exec', 'functions.exec']);
+
+function staticValue(node) {
+  if (node.type === 'Literal') return node.value;
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0].value.cooked;
+  return undefined;
+}
+
+function propertyName(key, computed) {
+  return !computed && key.type === 'Identifier' ? key.name : staticValue(key);
+}
+
+function literalCommand(args) {
+  if (args?.type !== 'ObjectExpression') return undefined;
+  // Read backward so a later property or spread can override an earlier cmd.
+  for (const property of args.properties.toReversed()) {
+    if (property.type === 'SpreadElement') return undefined;
+    const name = propertyName(property.key, property.computed);
+    if (name === undefined) return undefined;
+    if (name === 'cmd') {
+      if (property.kind !== 'init') return undefined;
+      const value = staticValue(property.value);
+      return typeof value === 'string' ? value : undefined;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Codex adapter.
@@ -39,13 +70,13 @@ export class Codex extends Harness {
   /**
    * Reports whether a Codex tool name carries a shell command.
    *
-   * `exec_command` uses `cmd` instead of `command`. The other names use the base command field.
+   * Unified exec uses `cmd`, Bash uses `command`, and code mode supplies a script.
    *
    * @param {string} name Tool name from the hook payload.
-   * @returns {boolean} True for `Bash`, `bash`, and `exec_command`.
+   * @returns {boolean} True for Bash, unified exec, and code mode.
    */
   matchesShellTool(name) {
-    return name === 'Bash' || name === 'bash' || name === 'exec_command';
+    return name === 'Bash' || name === 'bash' || EXEC_COMMAND.has(name) || CODE_MODE.has(name);
   }
 
   /**
@@ -58,7 +89,7 @@ export class Codex extends Harness {
    */
   extractCommand(input) {
     const toolName = input.tool_name || input.toolName || '';
-    if (toolName === 'exec_command') {
+    if (EXEC_COMMAND.has(toolName)) {
       for (const container of ['tool_input', 'toolInput']) {
         const value = input[container];
         if (value && typeof value === 'object' && typeof value.cmd === 'string') {
@@ -67,6 +98,85 @@ export class Codex extends Harness {
       }
     }
     return super.extractCommand(input);
+  }
+
+  /**
+   * Reads inspectable shell commands from a host's outer code-mode hook.
+   * Codex can rewrite resolved nested arguments. Freeform script input has no
+   * documented rewrite format, so use these commands only to decide whether to deny.
+   * @param {Record<string, unknown>} input JSON object from Codex.
+   * @returns {{commands: string[], unresolved: boolean} | null} Null for other tools.
+   */
+  inspectCodeMode(input) {
+    if (!CODE_MODE.has(input.tool_name || input.toolName)) return null;
+    const value = input.tool_input ?? input.toolInput;
+    const source = typeof value === 'string' ? value : value?.code;
+    const commands = [];
+    let unresolved = false;
+    if (typeof source !== 'string') return { commands, unresolved: true };
+    try {
+      const script = parse(source, {
+        ecmaVersion: 'latest',
+        sourceType: 'module',
+        allowReturnOutsideFunction: true,
+      });
+      const bindings = new Map();
+      simple(script, {
+        VariableDeclarator({ id, init }) {
+          if (init?.type !== 'Identifier') return;
+          if (!bindings.has(init.name)) bindings.set(init.name, []);
+          bindings.get(init.name).push(id);
+        },
+      });
+
+      // Resolve namespace aliases before inspecting use sites. A function can
+      // reference a binding declared later in the script.
+      const toolObjects = new Set(['tools']);
+      const shellAliases = new Set();
+      const computedAliases = new Set();
+      for (const namespace of toolObjects) {
+        for (const binding of bindings.get(namespace) || []) {
+          if (binding.type === 'Identifier') toolObjects.add(binding.name);
+          if (binding.type !== 'ObjectPattern') continue;
+          for (const property of binding.properties) {
+            if (property.type !== 'Property') continue;
+            const name = propertyName(property.key, property.computed);
+            if (name !== undefined && !EXEC_COMMAND.has(name)) continue;
+            const alias = property.value.type === 'AssignmentPattern' ? property.value.left : property.value;
+            if (alias.type !== 'Identifier') {
+              unresolved = true;
+              continue;
+            }
+            if (name === undefined) computedAliases.add(alias.name);
+            else shellAliases.add(alias.name);
+          }
+        }
+      }
+
+      const inspectCall = (node, parent) => {
+        const command = parent?.type === 'CallExpression' && parent.callee === node
+          ? literalCommand(parent.arguments[0])
+          : undefined;
+        if (command === undefined) unresolved = true;
+        else commands.push(command);
+      };
+      ancestor(script, {
+        Identifier(node, _state, ancestors) {
+          if (computedAliases.has(node.name)) unresolved = true;
+          else if (shellAliases.has(node.name)) inspectCall(node, ancestors.at(-2));
+        },
+        MemberExpression(node, _state, ancestors) {
+          if (node.object.type !== 'Identifier' || !toolObjects.has(node.object.name)) return;
+          const name = propertyName(node.property, node.computed);
+          if (name === undefined) unresolved = true;
+          else if (EXEC_COMMAND.has(name)) inspectCall(node, ancestors.at(-2));
+        },
+      });
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      unresolved = true;
+    }
+    return { commands, unresolved };
   }
 
   /**

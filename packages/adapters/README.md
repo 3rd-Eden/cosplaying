@@ -33,9 +33,11 @@ For the JSON adapters, the agent runs a registered command and sends its event a
 | Agent | Events and response behavior |
 | --- | --- |
 | Claude Code | Uses `SessionStart` and `PostModelSwitch` to record the model and `SessionEnd` to remove it. The session prompt is text. `PreToolUse` matches `Bash\|PowerShell`. |
-| Codex | Registers `SessionStart` and `PreToolUse`. Reads `cmd` from `exec_command` input and denies an unreadable shell command. The adapter supplies hook approval instructions. |
+| Codex | Registers `SessionStart` and `PreToolUse`. Rewrites resolved Bash and unified-exec commands, including nested code-mode calls. If the host sends the outer `exec` script, the adapter can request an explicit wrapper for shell commands. |
 | Cursor | Registers `sessionStart` and `preToolUse` with flat entries and configuration version `1`. It matches `Shell` and returns a `permission` response. The CLI also checks Claude Code's hooks when it checks Cursor's hook order. |
 | Gemini CLI | Registers `SessionStart` and `BeforeTool`. It matches `run_shell_command` and returns a `decision` response. The install note applies to project hooks. |
+
+Codex can emit a `PreToolUse` event for a shell call inside a code-mode script. That event carries the resolved command and supports normal rewriting. If a host exposes only the outer `exec` or `functions.exec` event, Cosplaying inspects `tools.exec_command` calls using the script’s JavaScript syntax, including simple aliases of `tools`. It asks for a direct call with a literal `cmd` and an explicit wrapper when an enabled plugin would intercept the command or a recognized shell call cannot be resolved. Literal commands outside the plugin routes and unrelated tool calls proceed. When a host emits neither event, prefix the shell command explicitly with `cosplaying hook --harness codex --model <current model ID> --`. [Codex hook documentation](https://learn.chatgpt.com/docs/hooks)
 
 The session prompt uses `{modelGuidance}` from the selected adapter. Its model source is:
 
