@@ -202,7 +202,7 @@ test('Codex rewrites resolved code-mode shell arguments and keeps execution opti
   assert.deepEqual(preserved, options);
 });
 
-test('Codex outer code-mode hooks request an explicit wrapper for routed or unresolved shell commands', () => {
+test('Codex outer code-mode hooks request an explicit wrapper for routed or unresolved shell commands', async (t) => {
   const context = isolated();
   writeFileSync(path.join(context.cwd, '.cosplaying.json'), JSON.stringify({ plugins: ['git'] }));
   const batch = [
@@ -219,22 +219,44 @@ test('Codex outer code-mode hooks request an explicit wrapper for routed or unre
   const overwritten = 'await tools.exec_command({ cmd: "rg --files", ...options });';
   const aliased = 'const t = tools; await t.exec_command({ cmd: "git commit -m Example" });';
   const destructured = 'const { exec_command: sh } = tools; await sh({ cmd: "git commit -m Example" });';
-  const inputs = [
-    { tool_name: 'functions.exec', tool_input: batch },
-    { toolName: 'functions.exec', toolInput: { code: batch, yield_time_ms: 1000 } },
-    { tool_name: 'exec', tool_input: dynamic },
-    { tool_name: 'functions.exec', tool_input: overwritten },
-    { tool_name: 'functions.exec', tool_input: aliased },
-    { tool_name: 'functions.exec', tool_input: destructured },
-  ];
-  for (const input of inputs) {
-    const result = run(['agent-hook', 'codex', 'PreToolUse'], { ...context, input: JSON.stringify(input) });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stderr, '');
-    const decision = JSON.parse(result.stdout).hookSpecificOutput;
-    assert.equal(decision.permissionDecision, 'deny');
-    assert.match(decision.permissionDecisionReason, /hook --harness codex --model <current model ID> --/);
-    assert.equal(Object.hasOwn(decision, 'updatedInput'), false);
+  const forwardAlias = [
+    'async function run() { return shell.exec_command({ cmd: "git commit -m Example" }); }',
+    'const t = tools, shell = t;',
+    'await run();',
+  ].join('\n');
+  const computed = 'const name = "exec_command"; await tools[name]({ cmd: "git commit -m Example" });';
+  const computedDestructuring = [
+    'const name = "exec_command";',
+    'const { [name]: sh } = tools;',
+    'await sh({ cmd: "git commit -m Example" });',
+  ].join('\n');
+  const unreadableAlias = 'const { exec_command: sh } = tools; await sh({ cmd: chooseCommand() });';
+  const escapedAlias = 'const { exec_command: sh } = tools; await schedule(sh);';
+  const inputs = {
+    'batch script': { tool_name: 'functions.exec', tool_input: batch },
+    'object input': { toolName: 'functions.exec', toolInput: { code: batch, yield_time_ms: 1000 } },
+    'dynamic command': { tool_name: 'exec', tool_input: dynamic },
+    'overwritten command': overwritten,
+    'namespace alias': aliased,
+    'destructured alias': destructured,
+    'namespace declared after the call site': forwardAlias,
+    'computed tool access': computed,
+    'computed destructuring': computedDestructuring,
+    'destructured alias with an unreadable command': unreadableAlias,
+    'destructured alias passed to another function': escapedAlias,
+  };
+  for (const [name, payload] of Object.entries(inputs)) {
+    await t.test(name, () => {
+      const input = typeof payload === 'string' ? { tool_name: 'functions.exec', tool_input: payload } : payload;
+      const result = run(['agent-hook', 'codex', 'PreToolUse'], { ...context, input: JSON.stringify(input) });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr, '');
+      assert.notEqual(result.stdout, '');
+      const decision = JSON.parse(result.stdout).hookSpecificOutput;
+      assert.equal(decision.permissionDecision, 'deny');
+      assert.match(decision.permissionDecisionReason, /hook --harness codex --model <current model ID> --/);
+      assert.equal(Object.hasOwn(decision, 'updatedInput'), false);
+    });
   }
 });
 
@@ -244,7 +266,7 @@ test('Codex outer code-mode hooks allow unrelated tools, unrouted reads, and exp
   const code = [
     '// tools.exec_command({ cmd: "git commit -m ignored" })',
     `text("tools.exec_command({ cmd: 'git commit -m ignored' })");`,
-    'const { mcp__files__read: read } = tools;',
+    'const { exec_command: sh, mcp__files__read: read } = tools;',
     'await Promise.all([',
     '  read({ path: "data.json" }),',
     '  tools.exec_command({ cmd: "rg --files" }),',
@@ -254,6 +276,21 @@ test('Codex outer code-mode hooks allow unrelated tools, unrouted reads, and exp
   const result = run(['agent-hook', 'codex', 'PreToolUse'], {
     ...context,
     input: JSON.stringify({ tool_name: 'functions.exec', tool_input: code, model: 'gpt-6.2-sol' }),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout, '');
+});
+
+test('Codex outer code-mode hooks allow unrouted reads through destructured shell aliases', () => {
+  const context = isolated();
+  writeFileSync(path.join(context.cwd, '.cosplaying.json'), JSON.stringify({ plugins: ['git'] }));
+  const result = run(['agent-hook', 'codex', 'PreToolUse'], {
+    ...context,
+    input: JSON.stringify({
+      tool_name: 'functions.exec',
+      tool_input: 'const { exec_command: sh } = tools; await sh({ cmd: "rg --files" });',
+    }),
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { parse } from 'acorn';
-import { ancestor } from 'acorn-walk';
+import { ancestor, simple } from 'acorn-walk';
 import { Harness } from './harness.js';
 
 const EXEC_COMMAND = new Set(['exec_command', 'functions.exec_command']);
@@ -113,7 +113,6 @@ export class Codex extends Harness {
     const source = typeof value === 'string' ? value : value?.code;
     const commands = [];
     let unresolved = false;
-    const toolObjects = new Set(['tools']);
     if (typeof source !== 'string') return { commands, unresolved: true };
     try {
       const script = parse(source, {
@@ -121,23 +120,56 @@ export class Codex extends Harness {
         sourceType: 'module',
         allowReturnOutsideFunction: true,
       });
-      ancestor(script, {
+      const bindings = new Map();
+      simple(script, {
         VariableDeclarator({ id, init }) {
-          if (init?.type !== 'Identifier' || !toolObjects.has(init.name)) return;
-          if (id.type === 'Identifier') toolObjects.add(id.name);
-          if (id.type === 'ObjectPattern' && id.properties.some((property) => (
-            property.type === 'Property' && EXEC_COMMAND.has(propertyName(property.key, property.computed))
-          ))) unresolved = true;
+          if (init?.type !== 'Identifier') return;
+          if (!bindings.has(init.name)) bindings.set(init.name, []);
+          bindings.get(init.name).push(id);
+        },
+      });
+
+      // Resolve namespace aliases before inspecting use sites. A function can
+      // reference a binding declared later in the script.
+      const toolObjects = new Set(['tools']);
+      const shellAliases = new Set();
+      const computedAliases = new Set();
+      for (const namespace of toolObjects) {
+        for (const binding of bindings.get(namespace) || []) {
+          if (binding.type === 'Identifier') toolObjects.add(binding.name);
+          if (binding.type !== 'ObjectPattern') continue;
+          for (const property of binding.properties) {
+            if (property.type !== 'Property') continue;
+            const name = propertyName(property.key, property.computed);
+            if (name !== undefined && !EXEC_COMMAND.has(name)) continue;
+            const alias = property.value.type === 'AssignmentPattern' ? property.value.left : property.value;
+            if (alias.type !== 'Identifier') {
+              unresolved = true;
+              continue;
+            }
+            if (name === undefined) computedAliases.add(alias.name);
+            else shellAliases.add(alias.name);
+          }
+        }
+      }
+
+      const inspectCall = (node, parent) => {
+        const command = parent?.type === 'CallExpression' && parent.callee === node
+          ? literalCommand(parent.arguments[0])
+          : undefined;
+        if (command === undefined) unresolved = true;
+        else commands.push(command);
+      };
+      ancestor(script, {
+        Identifier(node, _state, ancestors) {
+          if (computedAliases.has(node.name)) unresolved = true;
+          else if (shellAliases.has(node.name)) inspectCall(node, ancestors.at(-2));
         },
         MemberExpression(node, _state, ancestors) {
           if (node.object.type !== 'Identifier' || !toolObjects.has(node.object.name)) return;
-          if (!EXEC_COMMAND.has(propertyName(node.property, node.computed))) return;
-          const call = ancestors.at(-2);
-          const command = call?.type === 'CallExpression' && call.callee === node
-            ? literalCommand(call.arguments[0])
-            : undefined;
-          if (command === undefined) unresolved = true;
-          else commands.push(command);
+          const name = propertyName(node.property, node.computed);
+          if (name === undefined) unresolved = true;
+          else if (EXEC_COMMAND.has(name)) inspectCall(node, ancestors.at(-2));
         },
       });
     } catch (error) {
