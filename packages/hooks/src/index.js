@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
-  statSync,
 } from 'node:fs';
 import path from 'node:path';
 import { CosplayError } from 'cosplaying/errors';
@@ -192,7 +191,7 @@ export function readUtf8File(file) {
     throw new CosplayError({
       name: 'hooks',
       method: 'readUtf8File',
-      message: 'invalid config %s: file is not valid UTF-8. Replace the file with UTF-8 JSON, or move it aside and run cosplaying install again.',
+      message: 'file %s is not valid UTF-8. Replace it with valid UTF-8 text, or move it aside and run cosplaying install again.',
       args: [file],
     });
   }
@@ -419,21 +418,4 @@ export function uninstallHookFile(file, marker) {
   if (!current.includes(marker)) return false;
   rmSync(file, { force: true });
   return true;
-}
-
-/**
- * Reports whether a path exists.
- *
- * A path that cannot be stated, including a missing path, is treated as absent. Callers use this before they decide to regenerate a project extension.
- *
- * @param {string} file Path to test.
- * @returns {boolean} True when `stat` succeeds. False when it throws.
- */
-export function fileExists(file) {
-  try {
-    statSync(file);
-    return true;
-  } catch {
-    return false;
-  }
 }

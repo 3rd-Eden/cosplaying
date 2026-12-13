@@ -14,7 +14,7 @@ A plugin controls each command-line tool. The package includes plugins for Git (
 
 ## Install cosplaying
 
-The software requirements are Node.js 22 or a subsequent version, and the command-line tools for your plugins.
+The software requirements are Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`, and the command-line tools for your plugins.
 
 1. Install the package:
 

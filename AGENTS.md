@@ -60,11 +60,11 @@ Packages we do not own (`shell-quote`, `env-paths`, `execa`, `write-file-atomic`
 
 ## Language and workspace
 
-ESM JavaScript only. No TypeScript, no tsconfig, no compile step. Node refuses to type-strip files under `node_modules`. Relative imports use `.js`. `engines.node` is `>=22`.
+ESM JavaScript only. No TypeScript, no tsconfig, no compile step. Node refuses to type-strip files under `node_modules`. Relative imports use `.js`. `engines.node` is `^22.22.2 || ^24.15.0 || >=26.0.0`.
 
 pnpm workspace, `packages/*`. Do not publish workspace packages individually. The root package `cosplaying` exposes them through `package.json#exports`. One global CLI bin, `cosplaying`.
 
-Dependencies today: `collapse-white-space`, `commander`, `cosmiconfig`, `find-up`, `graphql`, `live-plugin-manager`, `replaces`, `unbash`, `which`, `write-file-atomic`. `graphql` parses one GraphQL document for the shipped `gh` plugin. `git` and `gh` ship under `plugins/` and stay off until `cosplaying plugin enable <name>` or a `plugins` entry names them. `acli` is not shipped. Do not put Git commit, rebase, or push rules, or GitHub write rules, in this README. Those rules belong in `plugins/git` and `plugins/gh`.
+Dependencies today: `acorn`, `acorn-walk`, `collapse-white-space`, `commander`, `cosmiconfig`, `find-up`, `graphql`, `live-plugin-manager`, `replaces`, `unbash`, `which`, `write-file-atomic`. `acorn` and `acorn-walk` inspect Codex code-mode shell calls. `graphql` parses one GraphQL document for the shipped `gh` plugin. `git` and `gh` ship under `plugins/` and stay off until `cosplaying plugin enable <name>` or a `plugins` entry names them. `acli` is not shipped. Do not put Git commit, rebase, or push rules, or GitHub write rules, in this README. Those rules belong in `plugins/git` and `plugins/gh`.
 
 ## Tests
 

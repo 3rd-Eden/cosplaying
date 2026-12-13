@@ -94,20 +94,6 @@ function trailerToken(trailer) {
 }
 
 /**
- * Renders the trailer that a commit created by this command must carry.
- *
- * An empty model or an invalid policy link throws from the attribution helper. The caller turns that into a block reason.
- *
- * @param {object} context Hook context passed to the plugin.
- * @param {{renderTrailer: () => string}} context.attribution Helper that returns one `AI-Assisted-By` line.
- * @returns {string} One trailer line.
- * @throws {CosplayError} The model is empty, the link is not an http(s) URL, or the rendered trailer contains a line break.
- */
-function requireTrailer(context) {
-  return context.attribution.renderTrailer();
-}
-
-/**
  * Adds the attribution trailer to a `git commit` command before Git runs.
  *
  * Other commit-creating commands are recorded so the commits can be rewritten after Git exits. A command that cannot be classified, or a missing model, is returned as a block reason and is not run. Rebase operations that do not write commits are left unchanged.
@@ -132,7 +118,7 @@ function rewriteGitArgs(inputArgs, context) {
   }
   let trailer;
   try {
-    trailer = requireTrailer(context);
+    trailer = context.attribution.renderTrailer();
   } catch (error) {
     return { args: [...inputArgs], changed: false, command: info.command, blockedReason: error.message };
   }
@@ -683,7 +669,7 @@ export default async function run(args, context) {
     const rebaseHasNewEntries = newReflog && (newReflogEntries(oldReflog, newReflog)?.length ?? 0) > 0;
     if (after && (after !== before || rebaseHasNewEntries)) {
       try {
-        const trailer = requireTrailer(context);
+        const trailer = context.attribution.renderTrailer();
         const rangeBase = pullRebase
           ? String(captureGit(bin, [...prefix, 'rev-parse', '--verify', 'FETCH_HEAD'], options) || '').trim() || null
           : null;

@@ -8,7 +8,7 @@ const event = { toolName: 'bash', input: { command } };
 const piResult = handlers.tool_call(event, { model: { id: 'Example Model' } });
 const started = handlers.before_agent_start({ systemPrompt: 'SYS' });
 const open = await import(pathToFileURL(process.argv[3]).href);
-const api = await open.Plugin();
+const api = await open.default.server();
 const args = { command };
 let openError = '';
 try { await api['tool.execute.before']({ tool }, { args }); }

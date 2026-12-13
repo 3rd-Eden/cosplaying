@@ -38,29 +38,37 @@
     "version-packages": "changeset version && pnpm install --lockfile-only"
   },
   "engines": {
-    "node": ">=22"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "dependencies": {
     "@mcp-layer/error": "0.2.1",
-    "acorn": "^8.19.0",
+    "acorn": "^8.19.2",
     "acorn-walk": "^8.3.5",
     "collapse-white-space": "^2.1.0",
     "commander": "^15.1.0",
-    "cosmiconfig": "^9.0.2",
+    "cosmiconfig": "^10.0.1",
     "find-up": "^8.0.0",
-    "graphql": "^16.14.2",
+    "graphql": "^17.1.0",
     "live-plugin-manager": "^1.1.0",
     "replaces": "^1.0.2",
-    "unbash": "^4.0.11",
-    "which": "^6.0.1",
-    "write-file-atomic": "^6.0.0"
+    "unbash": "^6.0.6",
+    "which": "^7.0.0",
+    "write-file-atomic": "^8.0.0"
   },
   "devDependencies": {
-    "@changesets/cli": "3.0.3",
-    "cmd-shim": "7.0.0",
+    "@changesets/cli": "3.2.0",
+    "cmd-shim": "9.0.2",
     "create-server": "1.0.2",
     "gh-release-fetch": "4.0.3",
-    "proxy-chain": "3.0.3",
+    "proxy-chain": "3.0.4",
     "selfsigned": "5.5.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "live-plugin-manager>tar": "8.1.8",
+      "basic-ftp": "6.2.6",
+      "@xhmikosr/downloader>@xhmikosr/decompress": "11.1.4",
+      "file-type": "22.3.0"
+    }
   }
 }

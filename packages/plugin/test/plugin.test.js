@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import which from 'which';
 
 /**
  * Creates a temporary directory that a plugin test can use as a home or a working directory.
@@ -27,7 +28,7 @@ const cli = fileURLToPath(new URL('../../cli/bin/cosplaying.js', import.meta.url
  * @param {string} cwd Working directory for the CLI.
  * @returns {import('node:child_process').SpawnSyncReturns<string>} The CLI result. `stdout` and `stderr` are strings.
  */
-function runCli(args, home, cwd) {
+function runCli(args, home, cwd, extraEnv = {}) {
   return spawnSync(process.execPath, [cli, ...args], {
     cwd,
     encoding: 'utf8',
@@ -36,6 +37,7 @@ function runCli(args, home, cwd) {
       USERPROFILE: home,
       PATH: '/usr/bin:/bin',
       TMPDIR: process.env.TMPDIR,
+      ...extraEnv,
     },
   });
 }
@@ -140,6 +142,7 @@ test('plugin install installs a local git repository', () => {
 test('plugin install installs a local file dependency and the command can load it', () => {
   const homeDir = home();
   const cwd = home();
+  const npmBin = which.sync('npm', { path: process.env.PATH });
   try {
     const dep = path.join(cwd, 'local-dep');
     mkdirSync(dep);
@@ -167,7 +170,7 @@ test('plugin install installs a local file dependency and the command can load i
       '}',
       '',
     ].join('\n'));
-    const installed = runCli(['plugin', 'install', source], homeDir, cwd);
+    const installed = runCli(['plugin', 'install', source], homeDir, cwd, { COSPLAYING_NPM_BIN: npmBin });
     assert.equal(installed.status, 0, installed.stderr);
     const [name, directory] = installed.stdout.trim().split('\t');
     assert.equal(name, 'localplug');
@@ -189,6 +192,41 @@ test('plugin install installs a local file dependency and the command can load i
     assert.equal(loaded.stdout, 'loaded-local-dep\n');
     const removed = runCli(['plugin', 'uninstall', 'localplug'], homeDir, cwd);
     assert.equal(removed.status, 0, removed.stderr);
+  } finally {
+    rmSync(homeDir, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('plugin install uses COSPLAYING_NPM_BIN for local file dependencies', () => {
+  const homeDir = home();
+  const cwd = home();
+  try {
+    const dependency = path.join(cwd, 'local-dep');
+    mkdirSync(dependency);
+    writeFileSync(path.join(dependency, 'package.json'), JSON.stringify({
+      name: 'local-dep',
+      version: '1.0.0',
+      type: 'module',
+      main: './index.js',
+    }));
+    writeFileSync(path.join(dependency, 'index.js'), 'export const marker = "local-dep";\n');
+    const source = path.join(cwd, 'localplug');
+    mkdirSync(source);
+    writeFileSync(path.join(source, 'package.json'), JSON.stringify({
+      name: 'localplug',
+      version: '1.0.0',
+      type: 'module',
+      main: './index.js',
+      dependencies: { 'local-dep': 'file:../local-dep' },
+    }));
+    writeFileSync(path.join(source, 'index.js'), 'export default function run() { return 0; }\n');
+
+    const npm = path.join(homeDir, 'missing-npm');
+    const result = runCli(['plugin', 'install', source], homeDir, cwd, { COSPLAYING_NPM_BIN: npm });
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(`spawnSync ${npm} ENOENT`), result.stderr);
+    assert.equal(existsSync(path.join(homeDir, '.local', 'share', 'cosplaying', 'plugins', 'localplug')), false);
   } finally {
     rmSync(homeDir, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });

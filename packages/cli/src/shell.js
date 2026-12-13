@@ -1,4 +1,4 @@
-import { parse } from 'unbash';
+import { forEachChild, parse } from 'unbash';
 import { adapters } from 'cosplaying/adapters';
 
 const SHELL_PREFIXES = new Set([
@@ -181,7 +181,7 @@ function executableWord(command, initialWrapper = '') {
 }
 
 /**
- * Visits every command in one shell parse tree.
+ * Visits every command in one shell parse tree. `forEachChild` resolves the parser's lazy word parts and visits nested substitutions.
  *
  * Nested commands in pipelines, lists, and substitutions are included. A nested script whose source is not the original string is skipped, so a quoted script is not rewritten as if it were the outer command. A `time` prefix is passed down so the command under it is still found.
  *
@@ -196,19 +196,11 @@ function walk(node, original, visitCommand, seen = new WeakSet(), inherited = ''
   if (!isRecord(node) || seen.has(node)) return;
   seen.add(node);
   if (node.type === 'Script' && node.source && node.source !== original) return;
-  const next = node.type === 'Pipeline' && node.time ? 'time' : inherited;
+  const timed = node.type === 'Pipeline' && Array.isArray(node.prefixes)
+    && node.prefixes.some((prefix) => prefix.type === 'Time');
+  const next = timed ? 'time' : inherited;
   if (node.type === 'Command') visitCommand(node, inherited);
-  const keys = Object.keys(node);
-  if (!keys.includes('parts') && 'parts' in node) keys.push('parts');
-  for (const key of keys) {
-    if (key === 'source') continue;
-    const value = node[key];
-    if (Array.isArray(value)) {
-      for (const child of value) walk(child, original, visitCommand, seen, next);
-    } else if (isRecord(value)) {
-      walk(value, original, visitCommand, seen, next);
-    }
-  }
+  forEachChild(node, (child) => walk(child, original, visitCommand, seen, next));
 }
 
 /**

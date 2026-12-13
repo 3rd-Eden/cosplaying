@@ -1,6 +1,6 @@
 # Plugin API
 
-A cosplaying plugin controls one command-line tool. It decides which operations write text, adds attribution to that text, and starts the real executable. Plugin code can import helpers from `cosplaying/plugin`. To run the examples, install the [cosplaying CLI](../../README.md#install-cosplaying) with Node.js 22 or later.
+A cosplaying plugin controls one command-line tool. It decides which operations write text, adds attribution to that text, and starts the real executable. Plugin code can import helpers from `cosplaying/plugin`. To run the examples, install the [cosplaying CLI](../../README.md#install-cosplaying) with Node.js `^22.22.2 || ^24.15.0 || >=26.0.0`.
 
 - [Write a plugin](#write-a-plugin)
 - [Use the hook context](#use-the-hook-context)

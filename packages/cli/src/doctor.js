@@ -4,7 +4,7 @@ import { CosplayError } from 'cosplaying/errors';
 import { parse } from 'unbash';
 import { readUtf8File } from 'cosplaying/hooks';
 import { defaultSpawn, resolveRealBin } from 'cosplaying/plugin';
-import { loadPlugins } from './plugins.js';
+import { interceptingPlugins, loadPlugins } from './plugins.js';
 import { adapters, getAdapter } from 'cosplaying/adapters';
 import { gitRoot, installHarness, repairHookOrder } from './harness.js';
 import { cosplayingBinPath, packageVersion, realMainPath } from './paths.js';
@@ -40,10 +40,11 @@ export async function runDoctor(options) {
   }
 
   let plugins = [];
+  let intercepted = [];
   try {
     plugins = (await loadPlugins(options)).plugins;
-    for (const plugin of plugins) {
-      if (plugin.descriptor.intercept === false) continue;
+    intercepted = interceptingPlugins(plugins);
+    for (const plugin of intercepted) {
       const resolved = resolveRealBin(plugin.command, {
         env: options.env,
         platform: options.platform,
@@ -55,7 +56,7 @@ export async function runDoctor(options) {
     findings.push(error.message);
   }
 
-  const commands = plugins.filter((plugin) => plugin.descriptor.intercept !== false).map((plugin) => plugin.command);
+  const commands = intercepted.map((plugin) => plugin.command);
   const probeCache = new Map();
   const project = options.projectDir || gitRoot(options.cwd);
   const scopes = [{ projectDir: undefined, required: true }];

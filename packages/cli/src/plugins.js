@@ -31,3 +31,15 @@ export async function loadPlugins(context) {
   const plugins = await loadConfiguredPlugins(config.plugins, bundledOptions(context));
   return { config, plugins };
 }
+
+/**
+ * Returns plugins that shell rewrite must intercept.
+ *
+ * A plugin with `intercept: false` is for direct hook use only.
+ *
+ * @param {object[]} plugins Loaded plugin records.
+ * @returns {object[]} Plugins that shell rewrite can wrap.
+ */
+export function interceptingPlugins(plugins) {
+  return plugins.filter((plugin) => plugin.descriptor.intercept !== false);
+}

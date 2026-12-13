@@ -78,7 +78,7 @@ export function readSessionModel(options, sessionId) {
  * @param {string} [options.home] Home directory used to locate the user config directory.
  * @param {string} sessionId Session id from the harness payload. An empty value skips the delete.
  * @returns {void} No value. A missing file is not an error.
- * @throws {CosplayError} The file exists and cannot be deleted. Make the config directory writable and start the session again.
+ * @throws {CosplayError} The file exists and cannot be deleted. Make the config directory writable and end the session again.
  */
 export function clearSessionModel(options, sessionId) {
   if (!sessionId) return;
@@ -89,7 +89,7 @@ export function clearSessionModel(options, sessionId) {
     throw new CosplayError({
       name: 'cli',
       method: 'clearSessionModel',
-      message: 'could not store the session model in %s: %s. Make the cosplaying config directory writable, then start the agent session again.',
+      message: 'could not remove the session model from %s: %s. Make the cosplaying config directory writable, then end the agent session again.',
       args: [file, error.message],
       cause: error,
     });

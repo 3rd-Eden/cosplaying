@@ -279,7 +279,7 @@ test('doctor --repair does not rewrite an invalid UTF-8 Pi extension', () => {
   const doctor = run(['doctor', '--repair'], home, cwd);
   assert.deepEqual(readFileSync(file), bytes);
   assert.equal(doctor.stdout.includes(`repaired ${file}`), false, doctor.stdout);
-  assert.equal(doctor.stderr.includes(`invalid config ${file}: file is not valid UTF-8`), true, doctor.stderr);
-  assert.equal(doctor.stderr.includes('Replace the file with UTF-8 JSON, or move it aside and run cosplaying install again.'), true, doctor.stderr);
+  assert.equal(doctor.stderr.includes(`file ${file} is not valid UTF-8`), true, doctor.stderr);
+  assert.equal(doctor.stderr.includes('Replace it with valid UTF-8 text, or move it aside and run cosplaying install again.'), true, doctor.stderr);
   assert.notEqual(doctor.status, 0);
 });

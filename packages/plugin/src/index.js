@@ -3,6 +3,7 @@ import which from 'which';
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -234,9 +235,10 @@ function rewriteRelativeFileDependencies(directory, sourceDirectory) {
  *
  * @returns {string} Absolute npm path when `which` finds one. The name `npm` when it does not.
  */
-function npmExecutable() {
+function npmExecutable(env = process.env) {
+  if (env.COSPLAYING_NPM_BIN) return env.COSPLAYING_NPM_BIN;
   const found = which.sync('npm', {
-    path: [path.dirname(process.execPath), process.env.PATH || ''].filter(Boolean).join(path.delimiter),
+    path: [path.dirname(process.execPath), env.PATH || ''].filter(Boolean).join(path.delimiter),
     nothrow: true,
   });
   return found || 'npm';
@@ -252,19 +254,19 @@ function npmExecutable() {
  * @returns {void} No value. A directory that already has `node_modules`, or that has no production dependencies, is left unchanged.
  * @throws {CosplayError} npm exits with an error or a non-zero status.
  */
-function installProductionDependencies(directory, sourceDirectory) {
+function installProductionDependencies(directory, sourceDirectory, env = process.env) {
   const manifestPath = path.join(directory, 'package.json');
-  if (!exists(manifestPath) || exists(path.join(directory, 'node_modules'))) return;
+  if (!existsSync(manifestPath) || existsSync(path.join(directory, 'node_modules'))) return;
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   if (Object.keys(productionDependencies(manifest)).length === 0) return;
   if (sourceDirectory) rewriteRelativeFileDependencies(directory, sourceDirectory);
-  const npm = npmExecutable();
+  const npm = npmExecutable(env);
   const result = defaultSpawn(npm, ['install', '--ignore-scripts', '--omit=dev'], {
     cwd: directory,
     encoding: 'utf8',
     env: {
-      ...process.env,
-      PATH: [path.dirname(process.execPath), process.env.PATH].filter(Boolean).join(path.delimiter),
+      ...env,
+      PATH: [path.dirname(process.execPath), env.PATH].filter(Boolean).join(path.delimiter),
     },
   });
   if (result.error || result.status !== 0) {
@@ -455,7 +457,7 @@ function pluginPackageDirectories(root) {
   for (const folder of names) {
     if (folder.startsWith('.')) continue;
     const directory = path.join(root, folder);
-    if (exists(path.join(directory, 'package.json'))) {
+    if (existsSync(path.join(directory, 'package.json'))) {
       found.push(directory);
       continue;
     }
@@ -469,7 +471,7 @@ function pluginPackageDirectories(root) {
     for (const child of children) {
       if (child.startsWith('.')) continue;
       const inner = path.join(directory, child);
-      if (exists(path.join(inner, 'package.json'))) found.push(inner);
+      if (existsSync(path.join(inner, 'package.json'))) found.push(inner);
     }
   }
   return found;
@@ -759,7 +761,7 @@ export function resolveRealBin(command, { env = process.env, cliPaths = [] } = {
 export async function installPlugin(source, options) {
   const repo = githubRepo(source);
   try {
-    if (repo && !exists(path.resolve(options.cwd || process.cwd(), source))) {
+    if (repo && !existsSync(path.resolve(options.cwd || process.cwd(), source))) {
       const manager = managerFor(options);
       const name = unscoped(repo.split('/')[1] || repo);
       if (RESERVED_COMMANDS.has(name)) {
@@ -783,7 +785,7 @@ export async function installPlugin(source, options) {
       }
       const info = await manager.installFromGithub(repo);
       try {
-        installProductionDependencies(info.location);
+        installProductionDependencies(info.location, undefined, options.env);
       } catch (error) {
         try {
           await manager.uninstall(info.name);
@@ -806,7 +808,7 @@ export async function installPlugin(source, options) {
       return { ok: true, name: command, directory: info.location };
     }
     const directory = path.resolve(options.cwd || process.cwd(), source);
-    if (!exists(directory) || !statSync(directory).isDirectory()) {
+    if (!existsSync(directory) || !statSync(directory).isDirectory()) {
       return {
         ok: false,
         error: new CosplayError({
@@ -843,7 +845,7 @@ export async function installPlugin(source, options) {
     const manager = managerFor(options, manifest);
     const info = await manager.installFromPath(directory);
     try {
-      installProductionDependencies(info.location, directory);
+      installProductionDependencies(info.location, directory, options.env);
     } catch (error) {
       try {
         await manager.uninstall(info.name);
@@ -1095,21 +1097,4 @@ function caughtInstallError(source, error) {
     args: [source, error.message],
     cause: error,
   }).message;
-}
-
-/**
- * Reports whether a path exists.
- *
- * A missing path and a path that cannot be stated are both absent. Callers use this before they read a manifest or skip an npm install.
- *
- * @param {string} file Path to test.
- * @returns {boolean} True when `stat` succeeds. False when it throws.
- */
-function exists(file) {
-  try {
-    statSync(file);
-    return true;
-  } catch {
-    return false;
-  }
 }
