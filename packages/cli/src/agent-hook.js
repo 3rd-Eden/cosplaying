@@ -2,7 +2,7 @@ import { readSync } from 'node:fs';
 import { annotateMarkdown, normalizeIdentity, renderTrailer } from 'cosplaying/attribution';
 import { CosplayError } from 'cosplaying/errors';
 import { block } from 'cosplaying/plugin';
-import { loadPlugins } from './plugins.js';
+import { interceptingPlugins, loadPlugins } from './plugins.js';
 import { Codex, adapters, getAdapter } from 'cosplaying/adapters';
 import { repairHookOrder } from './harness.js';
 import { commandPrefix, cliInvocation } from './paths.js';
@@ -88,18 +88,17 @@ function isWrapped(command, routes, executable) {
  * @param {NodeJS.ProcessEnv} [context.env] Environment used for plugin paths.
  * @param {NodeJS.Platform} [context.platform] Platform used to quote the route prefix.
  * @param {string} model Model name placed in each route prefix. It may be empty.
- * @returns {Promise<{plugins: object[], routes: Record<string, string>, config: Record<string, unknown>, model: string}>} Loaded plugins, the route map, the merged settings, and the same model.
+ * @returns {Promise<{routes: Record<string, string>, config: Record<string, unknown>}>} The route map and the merged settings.
  * @throws {CosplayError} Settings or a named plugin cannot be loaded.
  */
-async function prepare(context, model) {
+export async function preparePlugins(context, model) {
   const { config, plugins } = await loadPlugins(context);
   /** @type {Record<string, string>} */
   const routes = {};
-  for (const plugin of plugins) {
-    if (plugin.descriptor.intercept === false) continue;
+  for (const plugin of interceptingPlugins(plugins)) {
     routes[plugin.command] = commandPrefix(plugin.command, model, context.platform, context.entrypoint);
   }
-  return { plugins, routes, config, model };
+  return { routes, config };
 }
 
 /**
@@ -173,7 +172,7 @@ export async function runAgentHook(id, eventName, context) {
   const model = resolvePayloadModel(input, harness, context);
   let prepared;
   try {
-    prepared = await prepare(context, model);
+    prepared = await preparePlugins(context, model);
   } catch (error) {
     const message = error.message;
     if (harness.isPreTool(event)) {
@@ -270,9 +269,8 @@ function resolvePayloadModel(input, harness, context) {
 /**
  * Builds the attribution helpers that `hook` passes to a plugin.
  *
- * The helpers close over the model and the loaded settings. Plugins call them instead of reading templates themselves. `context` is accepted so the call matches the other hook helpers. This function does not read it.
+ * The helpers close over the model and the loaded settings. Plugins call them instead of reading templates themselves.
  *
- * @param {object} context Runtime context from `hook`. It is not used.
  * @param {string} model Model name for this command. An empty name makes both helpers throw when they are called.
  * @param {object} config Loaded settings.
  * @param {string} [config.markdown] Markdown byline template. `{model}` and `{link}` are replaced.
@@ -281,7 +279,7 @@ function resolvePayloadModel(input, harness, context) {
  * @param {Record<string, string>} [config.variables] Extra `{name}` values for both templates.
  * @returns {{annotateMarkdown: (text: string) => string, renderTrailer: () => string}} Helpers for the plugin `run` function.
  */
-export function attributionApi(context, model, config) {
+export function attributionApi(model, config) {
   return {
     /**
      * Appends the Markdown attribution block to text.

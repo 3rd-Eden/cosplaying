@@ -82,19 +82,6 @@ export function validateLink(link) {
 }
 
 /**
- * Replaces `{name}` tags in an attribution template.
- *
- * The first capture is the modifier. These templates do not use one. The second capture is the key. A key with no value is left empty.
- *
- * @param {string} template Template text from settings or from the built-in default.
- * @param {Record<string, string>} values Replacement values. Keys are the names inside `{name}`.
- * @returns {string} Template with each known `{name}` replaced. Unknown names become empty.
- */
-function fill(template, values) {
-  return replaces(template, /\{()([^{}]+)\}/g, values);
-}
-
-/**
  * Removes one cosplaying attribution block from the end of a document.
  *
  * A second write must replace the previous block. A block that is not at the end is left in place so other text is not cut.
@@ -145,7 +132,7 @@ export function annotateMarkdown(value, { model, template, link, variables = {} 
     });
   }
   const safeLink = escapeMarkdownLink(validateLink(link));
-  const rendered = fill(source, { ...variables, model: safeModel, link: safeLink });
+  const rendered = replaces(source, /\{()([^{}]+)\}/g, { ...variables, model: safeModel, link: safeLink });
   const body = stripAttribution(value).replace(/[ \t\r\n]+$/, '');
   const footer = `${ATTRIBUTION_MARKER}\n${rendered}\n${ATTRIBUTION_END_MARKER}`;
   return `${body}${body ? '\n\n' : ''}${footer}\n`;
@@ -174,7 +161,7 @@ export function renderTrailer(model, { template, link, variables = {} } = {}) {
     });
   }
   const safeLink = validateLink(link);
-  const rendered = fill((template ?? '').trim(), { ...variables, model: safeModel, link: safeLink });
+  const rendered = replaces((template ?? '').trim(), /\{()([^{}]+)\}/g, { ...variables, model: safeModel, link: safeLink });
   if (/[\r\n]/.test(rendered)) {
     throw new CosplayError({
       name: 'attribution',

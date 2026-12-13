@@ -54,6 +54,8 @@ The shared guidance says to use the latest model ID for this session. If the ses
 
 Pi and OpenCode load standalone JavaScript extensions. Each generated file contains its own process runner. Pi uses the active model ID when available. OpenCode uses `COSPLAYING_MODEL` or its harness label.
 
+OpenCode V2 uses the `id` and `setup` plugin API. OpenCode V1 requires version 1.18.29 or later for the `server` plugin API.
+
 <details>
 <summary>Adapter methods and classes</summary>
 

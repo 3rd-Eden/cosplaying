@@ -15,7 +15,7 @@ console.log(status); // 0
 
 To make your own CLI, set `options.entrypoint` to the script path or file URL, such as `import.meta.url`. Leave out the argument array to read the process arguments. Set `options.defaults` to supply company settings. The installed hooks and rewritten commands run the wrapper through Node.js. [Company CLI example](../../README.md#distribute-a-company-cli)
 
-You can also supply `cwd`, `home`, `env`, `platform`, `stdin`, `stdout`, and `stderr` in `options`. The lower-level export `main(argv, options)` takes the argument array first. The installed bin calls `main`.
+You can also supply `cwd`, `home`, `env`, `platform`, `stdin`, `stdout`, and `stderr` in `options`. The lower-level export `main(argv, options)` takes the argument array first. The installed bin calls `cosplaying`.
 
 ## Follow a command through cosplaying
 

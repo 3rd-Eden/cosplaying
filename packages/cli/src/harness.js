@@ -182,10 +182,10 @@ function scopesFor(options) {
  * A harness that also runs another harness, such as Cursor with Claude Code, is one chain. Each JSON harness is also checked alone. Extension harnesses are not part of these JSON chains.
  *
  * @param {object} options Location used to resolve each hook file. See {@link scopesFor}.
- * @returns {Array<{name: string, members: Array<{harness: string, file: string, projectDir?: string}>}>} Chains in user scope and project scope. `name` identifies the chain. `members` are the files in run order.
+ * @returns {Array<{members: Array<{harness: string, file: string, projectDir?: string}>}>} Chains in user scope and project scope. `members` are the files in run order.
  */
 function chainsFor(options) {
-  /** @type {Array<{name: string, members: Array<{harness: string, file: string, projectDir?: string}>}>} */
+  /** @type {Array<{members: Array<{harness: string, file: string, projectDir?: string}>}>} */
   const chains = [];
   for (const scope of scopesFor(options)) {
     const member = (id) => ({
@@ -196,14 +196,11 @@ function chainsFor(options) {
     for (const harness of adapters) {
       const extra = harness.alsoRuns();
       if (extra.length === 0) continue;
-      chains.push({
-        name: `${harness.id}:${scope.projectDir || 'user'}`,
-        members: [member(harness.id), ...extra.map((id) => member(id))],
-      });
+      chains.push({ members: [member(harness.id), ...extra.map((id) => member(id))] });
     }
     for (const harness of adapters) {
       if (harness.kind !== 'json') continue;
-      chains.push({ name: `${harness.id}:${scope.projectDir || 'user'}`, members: [member(harness.id)] });
+      chains.push({ members: [member(harness.id)] });
     }
   }
   return chains;

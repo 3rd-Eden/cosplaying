@@ -47,7 +47,6 @@ Use `uninstallHookFile(file, marker)` to delete a marked file. It returns `false
 | `readJsonConfig(file)`, `readUtf8File(file)` | Read a JSON object or check that a text file is valid UTF-8. A missing JSON file yields `{}`. |
 | `writeJsonAtomic(file, value)` | Write two-space JSON with a final newline. Returns `false` for identical text and `true` after a write. |
 | `writeTextAtomic(file, text)` | Write UTF-8 atomically. Creates parent directories with mode `0700` and writes the file with mode `0600`. Rejects a symlink at the destination. |
-| `fileExists(file)` | Returns whether `stat` succeeds. |
 | `quoteShell(value, platform)` | Quote one shell argument. On Windows, wrap it in double quotes and double each embedded double quote. On other platforms, use single quotes and escape embedded single quotes. |
 
 File operations can throw `CosplayError` or propagate a filesystem error.

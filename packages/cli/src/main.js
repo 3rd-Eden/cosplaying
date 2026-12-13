@@ -13,12 +13,12 @@ import {
 } from 'cosplaying/plugin';
 import { bundledPlugins } from './bundled.js';
 import { disableBundledPlugin, enableBundledPlugin } from './enable.js';
-import { loadPlugins } from './plugins.js';
-import { attributionApi, runAgentHook } from './agent-hook.js';
+import { interceptingPlugins, loadPlugins } from './plugins.js';
+import { attributionApi, preparePlugins, runAgentHook } from './agent-hook.js';
 import { runDoctor } from './doctor.js';
 import { adapters, getAdapter } from 'cosplaying/adapters';
 import { gitRoot, installAll, installHarness, uninstallAll } from './harness.js';
-import { commandPrefix, packageVersion, realMainPath } from './paths.js';
+import { packageVersion, realMainPath } from './paths.js';
 import { CosplayError } from 'cosplaying/errors';
 import { rewriteModelFlags, rewriteShellCommand } from './shell.js';
 
@@ -470,7 +470,7 @@ async function runHook(argv, commandArgs, options, context) {
     stderr: context.stderr,
     realBin: real.bin,
     spawn: defaultSpawn,
-    attribution: attributionApi(context, resolved.model, config),
+    attribution: attributionApi(resolved.model, config),
   });
   return code ?? 0;
 }
@@ -504,13 +504,10 @@ async function runRewrite(words, options, context) {
     return 2;
   }
   /** @type {Record<string, string>} */
-  let routes = {};
+  let routes;
   try {
-    const { plugins } = await loadPlugins(context);
-    for (const plugin of plugins) {
-      if (plugin.descriptor.intercept === false) continue;
-      routes[plugin.command] = commandPrefix(plugin.command, resolved.model, context.platform, context.entrypoint);
-    }
+    const prepared = await preparePlugins(context, resolved.model);
+    routes = prepared.routes;
   } catch (error) {
     report(context.stderr, error.message);
     return 1;
@@ -665,7 +662,7 @@ async function runDoctorCommand(options, context) {
 async function interceptingCommands(context) {
   try {
     const { plugins } = await loadPlugins(context);
-    return plugins.filter((plugin) => plugin.descriptor.intercept !== false).map((plugin) => plugin.command);
+    return interceptingPlugins(plugins).map((plugin) => plugin.command);
   } catch {
     return [];
   }

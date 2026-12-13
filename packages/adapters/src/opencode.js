@@ -34,12 +34,12 @@ export class OpenCode extends ExtensionHarness {
   /**
    * Builds the standalone OpenCode plugin.
    *
-   * The script does not import this package. The system-transform hook asks this CLI for the session prompt. The before-tool hook asks `rewrite` to prefix bash and shell commands. A wrapped command throws when that call fails.
+   * OpenCode V2 uses setup hooks. OpenCode V1.18.29 and later use server hooks. Both ask this CLI for the session prompt and rewrite bash and shell commands. A wrapped command throws when rewriting fails.
    *
    * @param {string[]} commands Plugin command names the script must recognize.
    * @param {string} [bin] `cosplaying` executable the script spawns. When omitted, the script uses Node and `main.js`.
    * @param {string} [entrypoint] Wrapper script used in place of `main.js`.
-   * @returns {string} Complete plugin source, starting with the ownership comment.
+ * @returns {string} Complete plugin source, starting with the ownership comment.
    */
   render(commands, bin, entrypoint) {
     const marker = this.marker();
@@ -87,18 +87,55 @@ function run(extra, input) {
 }
 
 /**
- * Returns the OpenCode hooks that add the session prompt and rewrite shell commands.
+ * Returns the session prompt from this CLI.
  *
- * experimental.chat.system.transform appends the prompt from this CLI. tool.execute.before rewrites bash and shell commands. A wrapped command throws when the rewrite cannot run.
+ * @returns {string} Session prompt, or an empty string when the CLI cannot provide one.
+ */
+function sessionPrompt() {
+  const result = run(['agent-hook', 'opencode', 'session-start'], '{}');
+  if (result.error || result.status !== 0) return '';
+  return (result.stdout || '').replace(/\\n$/, '');
+}
+
+/**
+ * Rewrites a shell command through this CLI.
+ *
+ * A wrapped command throws when the rewrite cannot run.
+ *
+ * @param {string} command Shell command.
+ * @returns {string} Rewritten command, or the input command when no rewrite applies.
+ */
+function rewriteCommand(command) {
+  if (typeof command !== 'string' || !command.trim()) return command;
+  const model = process.env.COSPLAYING_MODEL || 'OpenCode';
+  let result;
+  try {
+    result = run(['rewrite', '--model', model, '--shell', command]);
+  } catch (error) {
+    if (mentionsWrappedCommand(command)) {
+      throw new Error('cosplaying could not rewrite this command. Run it through cosplaying hook with the current model.');
+    }
+    return command;
+  }
+  if (!result || result.error || result.status !== 0 || result.stdout == null) {
+    if (mentionsWrappedCommand(command)) {
+      throw new Error('cosplaying could not rewrite this command. Run it through cosplaying hook with the current model.');
+    }
+    return command;
+  }
+  const updated = result.stdout.replace(/\\n$/, '');
+  return updated || command;
+}
+
+/**
+ * Returns the OpenCode V1 hooks that add the session prompt and rewrite shell commands.
  *
  * @returns {Promise<object>} Hook map. The system transform edits output.system. The tool hook edits output.args.command.
  */
-async function plugin() {
+function v1Hooks() {
   return {
     'experimental.chat.system.transform': async (_input, output) => {
-      const result = run(['agent-hook', 'opencode', 'session-start'], '{}');
-      if (result.error || result.status !== 0) return;
-      const prompt = (result.stdout || '').replace(/\\n$/, '');
+      const prompt = sessionPrompt();
       if (!prompt.trim()) return;
       output.system = [output.system, prompt].filter(Boolean).join('\\n\\n');
     },
@@ -107,30 +144,31 @@ async function plugin() {
       if (name.toLowerCase() !== 'bash' && name.toLowerCase() !== 'shell') return;
       const command = output?.args?.command;
       if (typeof command !== 'string' || !command.trim()) return;
-      const model = process.env.COSPLAYING_MODEL || 'OpenCode';
-      let result;
-      try {
-        result = run(['rewrite', '--model', model, '--shell', command]);
-      } catch (error) {
-        if (mentionsWrappedCommand(command)) {
-          throw new Error('cosplaying could not rewrite this command. Run it through cosplaying hook with the current model.');
-        }
-        return;
-      }
-      if (!result || result.error || result.status !== 0 || result.stdout == null) {
-        if (mentionsWrappedCommand(command)) {
-          throw new Error('cosplaying could not rewrite this command. Run it through cosplaying hook with the current model.');
-        }
-        return;
-      }
-      const updated = result.stdout.replace(/\\n$/, '');
-      if (updated && updated !== command) output.args.command = updated;
+      output.args.command = rewriteCommand(command);
     },
   };
 }
 
-export default plugin;
-export { plugin as Plugin };
+export default {
+  id: 'cosplaying',
+  async setup(ctx) {
+    await ctx.session.hook('context', (event) => {
+      const prompt = sessionPrompt();
+      if (!prompt.trim()) return;
+      event.system.push({ type: 'text', text: prompt });
+    });
+    await ctx.tool.hook('execute.before', (event) => {
+      const name = event.tool?.toLowerCase() || '';
+      if (name !== 'bash' && name !== 'shell') return;
+      const command = event.input?.command;
+      if (typeof command !== 'string' || !command.trim()) return;
+      event.input.command = rewriteCommand(command);
+    });
+  },
+  async server() {
+    return v1Hooks();
+  },
+};
 `;
   }
 }
