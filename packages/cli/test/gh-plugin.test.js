@@ -137,6 +137,9 @@ async function fixture(t, agentTask = false) {
         data = { id: 7, name: 'Local workflow', path: '.github/workflows/test.yml' };
       } else if (request.method === 'POST' && /^\/repos\/owner\/repo\/actions\/(runs\/42\/(rerun|rerun-failed-jobs)|jobs\/7\/rerun)$/.test(route)) {
         reruns.push({ route, payload }); response.statusCode = 201; data = {};
+      } else if (route === '/repos/owner/repo/pages' && ['POST', 'PUT'].includes(request.method)) {
+        response.statusCode = request.method === 'POST' ? 201 : 204;
+        data = response.statusCode === 201 ? { source: payload.source } : undefined;
       } else if (request.method === 'POST' && route === '/repos/owner/repo/issues/1/comments') {
         const comment = { ...payload, id: comments.length + 1 };
         comments.push(comment); response.statusCode = 201; data = comment;
@@ -276,6 +279,48 @@ test('textless workflow and job reruns reach the API without disclosure text', a
   const comment = await run(['hook', '--', 'gh', 'api', '--method', 'POST', 'repos/owner/repo/actions/runs/42/pending_deployments', '-fcomment=Deploy'], context);
   assert.equal(comment.status, 2); assert.match(comment.stderr, /COSPLAYING_MODEL|--model/);
   assert.equal(context.requests.length, before);
+});
+
+test('GitHub Pages creation and updates deliver only the selected source', async (t) => {
+  const context = await fixture(t);
+  const api = ['hook', '--model', 'Example', '--', 'gh', 'api'];
+  const endpoint = 'repos/owner/repo/pages';
+  const created = await run([...api, '--method', 'POST', endpoint, '-f', 'source[branch]=main', '-f', 'source[path]=/docs'], context);
+  assert.equal(created.status, 0, created.stderr);
+  assert.deepEqual(JSON.parse(created.stdout), { source: { branch: 'main', path: '/docs' } });
+  const updated = await run([...api, endpoint, '-XPUT', '-fsource[path]=/', '--raw-field=source[branch]=site/release'], context);
+  assert.equal(updated.status, 0, updated.stderr);
+  assert.equal(updated.stdout, '');
+  assert.deepEqual(context.requests, [
+    { method: 'POST', route: '/' + endpoint, payload: { source: { branch: 'main', path: '/docs' } } },
+    { method: 'PUT', route: '/' + endpoint, payload: { source: { branch: 'site/release', path: '/' } } },
+  ]);
+});
+
+test('GitHub Pages refuses missing identity and unsupported writes before delivery', async (t) => {
+  const context = await fixture(t);
+  const endpoint = 'repos/owner/repo/pages';
+  const source = ['-f', 'source[branch]=main', '-f', 'source[path]=/docs'];
+  const anonymous = await run(['hook', '--', 'gh', 'api', endpoint, ...source], context);
+  assert.equal(anonymous.status, 2);
+  assert.match(anonymous.stderr, /COSPLAYING_MODEL|--model/);
+  for (const [args, reason] of [
+    [[endpoint, ...source, '-f', 'body=Prose'], /Pages source/],
+    [[endpoint, ...source, '-f', 'cname=example.org'], /Pages source/],
+    [[endpoint, ...source, '-f', 'source[branch]=other'], /Pages source/],
+    [[endpoint, '-F', 'source[branch]=@-', '-f', 'source[path]=/docs'], /Pages source/],
+    [[endpoint, '-f', 'source[branch]=main', '-f', 'source[path]=/other'], /Pages source/],
+    [[endpoint + '?body=Prose', ...source], /Pages source/],
+    [[endpoint, ...source, '-ifcname=example.org'], /Pages source/],
+    [[endpoint, '--input', '-'], /Pages source/],
+    [[endpoint, '-XDELETE'], /blocked unsupported mutating/],
+    [[endpoint + '/builds', '-XPOST'], /blocked unsupported mutating/],
+  ]) {
+    const result = await run(['hook', '--model', 'Example', '--', 'gh', 'api', ...args], context);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, reason);
+  }
+  assert.deepEqual(context.requests, []);
 });
 
 test('gh serializes attached flags and flag-shaped body values with attribution', async (t) => {
