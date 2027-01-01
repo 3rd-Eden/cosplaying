@@ -135,6 +135,7 @@ function apiRule(endpoint, method, hostname) {
     { pattern: new RegExp(`^${repo}/pages$`), methods: ['POST', 'PUT'], pagesSource: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/deployment_protection_rule$`), methods: ['POST'], fields: ['comment'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/pending_deployments$`), methods: ['POST'], fields: ['comment'], allowTextless: true },
+    { pattern: new RegExp(`^${repo}/actions/runs/[0-9]+/approve$`), methods: ['POST'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/rerun$`), methods: ['POST'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/rerun-failed-jobs$`), methods: ['POST'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/actions/jobs/[^/]+/rerun$`), methods: ['POST'], allowTextless: true },

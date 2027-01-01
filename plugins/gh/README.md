@@ -61,7 +61,7 @@ An explicit `gh pr merge` body gets an `AI-Assisted-By` trailer. A subject suppl
 
 - Supported text fields get a Markdown byline. Git commit messages get an `AI-Assisted-By` trailer.
 - Selected reviewer requests and Git object writes require a model and have no byline.
-- GET, HEAD, OPTIONS, and GraphQL queries pass through. Selected POST requests, such as workflow reruns, Markdown rendering, and release note generation, also pass through.
+- GET, HEAD, OPTIONS, and GraphQL queries pass through. Selected POST requests also pass through, including workflow run approvals, reruns, Markdown rendering, and release note generation.
 - The plugin stops API writes outside the approved set. For GraphQL writes, use one approved mutation per request.
 
 <details>
