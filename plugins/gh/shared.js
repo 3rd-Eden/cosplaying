@@ -67,6 +67,29 @@ export function requireAttribution(context) {
 }
 
 /**
+ * Adds the configured trailer to the GitHub About field on the same line.
+ * Match the full suffix so that a mention of the trailer in the text stays intact.
+ *
+ * @param {string} text Repository description.
+ * @param {object} context Hook context.
+ * @param {{renderTrailer: function(): string}} context.attribution Configured single-line attribution.
+ * @returns {string} Description with the current attribution.
+ * @throws {CosplayError} The description contains control characters or cannot fit with attribution.
+ */
+export function annotateRepositoryDescription(text, context) {
+  const trailer = context.attribution.renderTrailer();
+  const suffix = ` | ${trailer}`;
+  const output = !text || text === trailer ? trailer : text.endsWith(suffix) ? text : text + suffix;
+  if (/\p{Cc}/u.test(output)) {
+    throw ghError('GitHub repository descriptions must fit on one line. Remove control characters from the description or trailer template.');
+  }
+  if ([...output].length > 350) {
+    throw ghError('The repository description with attribution exceeds the 350-character limit. Shorten the description or the trailer template.');
+  }
+  return output;
+}
+
+/**
  * Finds selected flags and records where their values sit in the argument list.
  *
  * `--flag value`, `--flag=value`, and a short flag with an attached value are all recorded. The scan stops at `--`. A separate value is consumed so it is not scanned as another flag.
