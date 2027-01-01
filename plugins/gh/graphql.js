@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { Kind, parse } from 'graphql';
 import {
-  annotateRepositoryDescription,
   API_FIELD_FLAGS,
   API_INPUT_FLAGS,
   apiFieldOccurrences,
@@ -14,12 +13,12 @@ import {
   replaceOccurrence,
 } from './shared.js';
 
-const REPOSITORY_DESCRIPTION_MUTATIONS = new Set(['createRepository', 'cloneTemplateRepository', 'updateRepository']);
 const GRAPHQL_ACTION_MUTATIONS = new Set(['resolveReviewThread', 'unresolveReviewThread']);
 const GRAPHQL_IDENTITY_MUTATIONS = new Set([
-  'copyProjectV2', 'createLinkedBranch', 'createProjectV2', 'createProjectV2IssueField',
-  'createProjectV2View', 'createRef', 'requestReviews', 'requestReviewsByLogin',
-  'rerequestReviews', 'updateProjectV2ItemFieldValue', 'updateProjectV2View', 'updateRef'
+  'cloneTemplateRepository', 'copyProjectV2', 'createLinkedBranch', 'createProjectV2',
+  'createProjectV2IssueField', 'createProjectV2View', 'createRef', 'createRepository',
+  'requestReviews', 'requestReviewsByLogin', 'rerequestReviews', 'updateProjectV2ItemFieldValue',
+  'updateProjectV2View', 'updateRef', 'updateRepository'
 ]);
 const GRAPHQL_TEXT_FIELDS = new Set([
   'body', 'comment', 'description', 'title', 'name', 'summary', 'message',
@@ -108,7 +107,7 @@ function graphqlMutation(query) {
   if (!field) throw ghError('blocked unsupported mutating gh api request: POST graphql. cosplaying needs one direct mutation field with an approved attribution rule; do not retry through bare `gh`.');
   const name = field.name.value;
   if (GRAPHQL_IDENTITY_MUTATIONS.has(name)) return { name, identityOnly: true };
-  const textFields = REPOSITORY_DESCRIPTION_MUTATIONS.has(name) ? ['description'] : GRAPHQL_CONTENT_MUTATIONS.get(name) || [];
+  const textFields = GRAPHQL_CONTENT_MUTATIONS.get(name) || [];
   const trailerRule = GRAPHQL_TRAILER_MUTATIONS.get(name);
   if (!textFields.length && !trailerRule) {
     throw ghError(`blocked unsupported mutating gh api request: POST graphql. cosplaying has no attribution rule for "${name}"; stop and ask for an approved route instead of retrying through bare gh.`);
@@ -164,7 +163,7 @@ function readGraphqlField(occurrence, readStdin) {
 /**
  * Adds attribution to the approved text fields of one GraphQL input object.
  *
- * Repository descriptions receive a single line of text. Other content fields receive a Markdown byline. A commit message receives the Git trailer.
+ * Content fields receive a Markdown byline. A commit message receives the Git trailer.
  *
  * @param {Record<string, unknown>} input GraphQL `input` object. Fields are replaced in this object.
  * @param {object} mutation Rule from {@link graphqlMutation}. `fields`, `allowedFields`, `name`, and `trailerRule` select the edits.
@@ -290,9 +289,7 @@ export function rewriteGraphqlArgs(inputArgs, { context, tempFiles, readStdin })
     return { args, changed };
   }
 
-  const annotate = REPOSITORY_DESCRIPTION_MUTATIONS.has(mutation.name)
-    ? (text) => annotateRepositoryDescription(text, context)
-    : context.attribution.annotateMarkdown;
+  const annotate = context.attribution.annotateMarkdown;
   if (mutation.inputVariable) {
     if (!inputs.length) throw ghError(`gh api graphql mutation "${mutation.name}" uses an input variable. Pass one --input JSON object with "variables.${mutation.inputVariable}" as an object.`);
     const input = isRecord(request.variables) ? request.variables[mutation.inputVariable] : undefined;

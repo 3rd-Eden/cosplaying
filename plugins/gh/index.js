@@ -2,7 +2,6 @@ import path from 'node:path';
 import { block, help } from 'cosplaying/plugin';
 import { rewriteApiArgs } from './api.js';
 import {
-  annotateRepositoryDescription,
   createTempFiles,
   flagOccurrences,
   ghError,
@@ -76,7 +75,7 @@ function commandInfo(args) {
 /**
  * Returns the text flags that a GitHub CLI command uses for user-authored text.
  *
- * Only those flags are rewritten. A command that is not in the list has no text for this plugin to attribute through a flag.
+ * The plugin checks the model for these flags. It leaves repository descriptions unchanged.
  *
  * @param {string} commandPath Normalized command path from {@link commandInfo}, for example `pr create`.
  * @returns {{value: string[], file: string[], template: string[]} | null} Flag names for inline text, file text, and a pull-request template. Null when this command has no such flags.
@@ -246,9 +245,8 @@ function rewriteGhArgs(inputArgs, context) {
 
     for (const occurrence of valueOccurrences) {
       if (occurrence.value === undefined) throw ghError(`${occurrence.flag} needs a value. Pass it after the flag or as "${occurrence.flag}=<value>".`);
-      const output = info.path === 'repo create' || info.path === 'repo edit'
-        ? annotateRepositoryDescription(occurrence.value, context)
-        : context.attribution.annotateMarkdown(occurrence.value);
+      if (info.path === 'repo create' || info.path === 'repo edit') continue;
+      const output = context.attribution.annotateMarkdown(occurrence.value);
       if (output === occurrence.value) continue;
       replaceOccurrence(args, occurrence, output);
       changed = true;

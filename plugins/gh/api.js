@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { rewriteGraphqlArgs } from './graphql.js';
 import {
-  annotateRepositoryDescription,
   API_FIELD_FLAGS,
   API_INPUT_FLAGS,
   apiFieldOccurrences,
@@ -100,7 +99,7 @@ function normalizedApiEndpoint(endpoint, hostname) {
  * @param {string} endpoint API route or absolute endpoint URL.
  * @param {string} method Uppercase HTTP method.
  * @param {string} [hostname] GitHub Enterprise hostname from `--hostname`.
- * @returns {object | null} The matching rule. `fields` receive a Markdown byline unless `repositoryDescription` selects a single line. `passthroughFields` require a model but are not rewritten. `trailerFields` receive the Git trailer. `identityOnly` checks the model and does not change the body. `reviewerRequest` is `request` or `remove`. Null when no rule matches.
+ * @returns {object | null} The matching rule. `fields` receive a Markdown byline. `passthroughFields` require a model but are not rewritten. `trailerFields` receive the Git trailer. `identityOnly` checks the model and does not change the body. `reviewerRequest` is `request` or `remove`. Null when no rule matches.
  */
 function apiRule(endpoint, method, hostname) {
   const route = normalizedApiEndpoint(endpoint, hostname);
@@ -132,7 +131,7 @@ function apiRule(endpoint, method, hostname) {
     { pattern: /^gists\/[^/]+$/, methods: ['PATCH'], fields: ['description'], payloadFields: ['files'], payloadDisclosureField: 'description' },
     { pattern: /^gists\/[^/]+\/comments$/, methods: ['POST'], fields: ['body'] },
     { pattern: /^gists\/[^/]+\/comments\/[^/]+$/, methods: ['PATCH'], fields: ['body'] },
-    { pattern: new RegExp(`^${repo}$`), methods: ['PATCH'], fields: ['description'], passthroughFields: ['name'], repositoryDescription: true },
+    { pattern: new RegExp(`^${repo}$`), methods: ['PATCH'], passthroughFields: ['name', 'description'] },
     { pattern: new RegExp(`^${repo}/pages$`), methods: ['POST', 'PUT'], pagesSource: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/deployment_protection_rule$`), methods: ['POST'], fields: ['comment'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/pending_deployments$`), methods: ['POST'], fields: ['comment'], allowTextless: true },
@@ -141,9 +140,9 @@ function apiRule(endpoint, method, hostname) {
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/rerun-failed-jobs$`), methods: ['POST'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/actions/jobs/[^/]+/rerun$`), methods: ['POST'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/releases/assets/[^/]+$`), methods: ['PATCH'], passthroughFields: ['name', 'label'] },
-    { pattern: /^user\/repos$/, methods: ['POST'], fields: ['description'], passthroughFields: ['name'], repositoryDescription: true },
-    { pattern: /^orgs\/[^/]+\/repos$/, methods: ['POST'], fields: ['description'], passthroughFields: ['name'], repositoryDescription: true },
-    { pattern: /^repos\/[^/]+\/[^/]+\/generate$/, methods: ['POST'], fields: ['description'], passthroughFields: ['name'], repositoryDescription: true },
+    { pattern: /^user\/repos$/, methods: ['POST'], passthroughFields: ['name', 'description'] },
+    { pattern: /^orgs\/[^/]+\/repos$/, methods: ['POST'], passthroughFields: ['name', 'description'] },
+    { pattern: /^repos\/[^/]+\/[^/]+\/generate$/, methods: ['POST'], passthroughFields: ['name', 'description'] },
     { pattern: /^orgs\/[^/]+$/, methods: ['PATCH'], fields: ['description'], passthroughFields: ['name'] },
     { pattern: /^orgs\/[^/]+\/campaigns\/[^/]+$/, methods: ['PATCH'], fields: ['description'], passthroughFields: ['name'] },
     { pattern: /^orgs\/[^/]+\/issue-fields$/, methods: ['POST'], fields: ['description'], passthroughFields: ['name'] },
@@ -278,7 +277,7 @@ function annotateJson(value, context, rule, trailer) {
   if (matches.length && trailerMatches.length) throw ghError('Use Markdown text fields or Git message fields in one JSON request, not both.');
   for (const field of matches) {
     if (typeof value[field] !== 'string') throw ghError(`gh api input field "${field}" must be a string. Use the user's text as a JSON string value.`);
-    value[field] = annotateApiText(value[field], context, field, rule);
+    value[field] = annotateApiText(value[field], context, field);
   }
   for (const field of trailerMatches) {
     if (typeof value[field] !== 'string') throw ghError(`gh api input field "${field}" must be a string. Use the user's text as a JSON string value.`);
@@ -288,17 +287,15 @@ function annotateJson(value, context, rule, trailer) {
 }
 
 /**
- * Adds attribution and checks the length limits for repository descriptions and code scanning comments.
+ * Adds a Markdown byline and checks the length of code scanning comments.
  *
  * @param {string} value Original field text.
  * @param {object} context Hook context.
  * @param {string} field REST field name.
- * @param {object} rule Route and field settings from {@link apiRule}.
  * @returns {string} Attributed text.
  * @throws {CosplayError} The attribution does not fit or cannot be rendered.
  */
-function annotateApiText(value, context, field, rule) {
-  if (rule.repositoryDescription && field === 'description') return annotateRepositoryDescription(value, context);
+function annotateApiText(value, context, field) {
   const output = context.attribution.annotateMarkdown(value);
   if (field === 'dismissed_comment' && [...output].length > 280) {
     throw ghError('attributed dismissed_comment exceeds GitHub\'s 280-character limit. Shorten the comment or the configured Markdown attribution template; cosplaying does not truncate text.');
@@ -414,7 +411,7 @@ export function rewriteApiArgs(inputArgs, { info, context, tempFiles, readStdin 
     if (['-F', '--field'].includes(occurrence.flag) && value.startsWith('@')) {
       const file = value.slice(1);
       const input = readTextFile(file, readStdin);
-      const output = isTrailer ? mergeBodyWithTrailer(input.text, trailer) : annotateApiText(input.text, context, occurrence.field, rule);
+      const output = isTrailer ? mergeBodyWithTrailer(input.text, trailer) : annotateApiText(input.text, context, occurrence.field);
       if (input.fromStdin || output !== input.text) {
         const replacement = `@${tempFiles.write(output, path.extname(file) || (isTrailer ? '.txt' : '.md'))}`;
         replaceOccurrence(args, occurrence, `${occurrence.key}=${replacement}`);
@@ -422,7 +419,7 @@ export function rewriteApiArgs(inputArgs, { info, context, tempFiles, readStdin 
       }
       continue;
     }
-    const output = isTrailer ? mergeBodyWithTrailer(value, trailer) : annotateApiText(value, context, occurrence.field, rule);
+    const output = isTrailer ? mergeBodyWithTrailer(value, trailer) : annotateApiText(value, context, occurrence.field);
     if (output !== value) {
       replaceOccurrence(args, occurrence, `${occurrence.key}=${output}`);
       changed = true;
