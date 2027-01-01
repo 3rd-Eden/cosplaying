@@ -1,5 +1,13 @@
 # cosplaying
 
+## 1.0.1
+
+### Patch Changes
+
+- 1d22f17: Allow `gh api` to create or update a GitHub Pages source with a model and explicit branch and path fields. Pass the publishing settings through unchanged.
+- 398b36d: Keep GitHub repository descriptions on one line with the configured attribution trailer. Stop the write if the text with attribution exceeds 350 characters or contains control characters.
+- e646a31: Allow `gh api` to approve a GitHub Actions workflow run without adding a byline. GitHub accepts no text for this operation.
+
 ## 1.0.0
 
 ### Major Changes
