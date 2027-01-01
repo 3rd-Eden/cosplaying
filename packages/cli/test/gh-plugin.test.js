@@ -135,6 +135,8 @@ async function fixture(t, agentTask = false) {
         data = { id: 42, workflow_id: 7, status: 'completed', conclusion: 'failure', html_url: `${origin}/owner/repo/actions/runs/42` };
       } else if (request.method === 'GET' && route === '/repos/owner/repo/actions/workflows/7') {
         data = { id: 7, name: 'Local workflow', path: '.github/workflows/test.yml' };
+      } else if (request.method === 'POST' && route === '/repos/owner/repo/actions/runs/42/approve') {
+        response.statusCode = 201;
       } else if (request.method === 'POST' && /^\/repos\/owner\/repo\/actions\/(runs\/42\/(rerun|rerun-failed-jobs)|jobs\/7\/rerun)$/.test(route)) {
         reruns.push({ route, payload }); response.statusCode = 201; data = {};
       } else if (route === '/repos/owner/repo/pages' && ['POST', 'PUT'].includes(request.method)) {
@@ -279,6 +281,24 @@ test('textless workflow and job reruns reach the API without disclosure text', a
   const comment = await run(['hook', '--', 'gh', 'api', '--method', 'POST', 'repos/owner/repo/actions/runs/42/pending_deployments', '-fcomment=Deploy'], context);
   assert.equal(comment.status, 2); assert.match(comment.stderr, /COSPLAYING_MODEL|--model/);
   assert.equal(context.requests.length, before);
+});
+
+test('workflow run approval sends one POST without a request body', async (t) => {
+  const context = await fixture(t);
+  const api = ['hook', '--', 'gh', 'api'];
+  const endpoint = 'repos/owner/repo/actions/runs/42/approve';
+  const approval = await run([...api, '--method', 'POST', endpoint], context);
+  assert.equal(approval.status, 0, approval.stderr);
+  assert.equal(approval.stdout, '');
+  assert.equal(approval.stderr, '');
+
+  const update = await run([...api, '-XPUT', endpoint], context);
+  assert.equal(update.status, 2);
+  assert.match(update.stderr, /blocked unsupported mutating/);
+  const comment = await run([...api, '-XPOST', endpoint, '-f', 'comment=Approved'], context);
+  assert.equal(comment.status, 2);
+  assert.match(comment.stderr, /field "comment" is not supported/);
+  assert.deepEqual(context.requests, [{ method: 'POST', route: '/' + endpoint, payload: undefined }]);
 });
 
 test('GitHub Pages creation and updates deliver only the selected source', async (t) => {
