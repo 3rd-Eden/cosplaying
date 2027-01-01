@@ -449,16 +449,15 @@ test('agent-task sends the attributed positional description to the discovered A
   assert.deepEqual(JSON.parse(viewed.stdout), { number: 1, body: `Write a short summary.\n\n${block}` });
 });
 
-test('repository descriptions use a single visible attribution across CLI and REST edits', async (t) => {
+test('CLI and REST edits preserve the full repository description and allow clearing it', async (t) => {
   const context = await fixture(t);
-  const draft = '📦'.repeat(350 - [...trailer].length - 3);
-  const expected = `${draft} | ${trailer}`;
+  const draft = '📦'.repeat(350);
   const edit = await run(['hook', '--model', 'Example', '--', 'gh', 'repo', 'edit', 'owner/repo', '--description', draft], context);
   assert.equal(edit.status, 0, edit.stderr);
-  assert.equal(context.repository.description, expected);
-  const repeat = await run(['hook', '--model', 'Example', '--', 'gh', 'api', 'repos/owner/repo', '-X', 'PATCH', '-f', `description=${expected}`], context);
-  assert.equal(repeat.status, 0, repeat.stderr);
-  assert.equal(context.requests.at(-1).payload.description, expected);
+  assert.equal(context.repository.description, draft);
+  const clear = await run(['hook', '--model', 'Example', '--', 'gh', 'api', 'repos/owner/repo', '-X', 'PATCH', '-f', 'description='], context);
+  assert.equal(clear.status, 0, clear.stderr);
+  assert.equal(JSON.parse(clear.stdout).description, '');
 
   const source = path.join(context.cwd, 'repository.json');
   const description = 'Trailer examples | AI-Assisted-By: Demo | See the guide';
@@ -466,26 +465,26 @@ test('repository descriptions use a single visible attribution across CLI and RE
   writeFileSync(source, original);
   const file = await run(['hook', '--model', 'Example', '--', 'gh', 'api', 'repos/owner/repo', '-XPATCH', '--input', source], context);
   assert.equal(file.status, 0, file.stderr);
-  assert.equal(context.requests.at(-1).payload.description, `${description} | ${trailer}`);
+  assert.equal(context.requests.at(-1).payload.description, description);
   assert.equal(readFileSync(source, 'utf8'), original);
 });
 
-test('repository descriptions reject excessive length and control characters before any write', async (t) => {
+test('repository description writes require a model', async (t) => {
   const context = await fixture(t);
-  for (const [description, message] of [['x'.repeat(351 - trailer.length - 3), /350.character limit/], ['First\nSecond', /one line/]]) {
-    for (const command of [
-      ['repo', 'edit', 'owner/repo', '--description', description],
-      ['api', 'repos/owner/repo', '-X', 'PATCH', '-f', `description=${description}`],
-    ]) {
-      const result = await run(['hook', '--model', 'Example', '--', 'gh', ...command], context);
-      assert.equal(result.status, 2, result.stderr);
-      assert.match(result.stderr, message);
-      assert.deepEqual(context.requests, []);
-    }
+  const query = 'mutation($desc: String!) { updateRepository(input: { repositoryId: "REPO_1", description: $desc }) { repository { description } } }';
+  for (const command of [
+    ['repo', 'edit', 'owner/repo', '-d', 'A gateway.'],
+    ['api', 'repos/owner/repo', '-XPATCH', '-f', 'description=A gateway.'],
+    ['api', 'graphql', '-f', `query=${query}`, '-f', 'desc=A gateway.'],
+  ]) {
+    const result = await run(['hook', '--', 'gh', ...command], context);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /COSPLAYING_MODEL|--model/);
   }
+  assert.deepEqual(context.requests, []);
 });
 
-test('repository GraphQL input and variable descriptions preserve configured single-line attribution', async (t) => {
+test('GraphQL preserves the repository description in a JSON file with a custom trailer configured', async (t) => {
   const context = await fixture(t);
   writeFileSync(path.join(context.cwd, '.cosplaying.json'), JSON.stringify({
     plugins: ['gh'], attribution: { templates: { trailer: '{model} at {link}' }, link: 'https://example.com/policy' },
@@ -496,26 +495,26 @@ test('repository GraphQL input and variable descriptions preserve configured sin
   writeFileSync(file, original);
   const result = await run(['hook', '--model', 'Example', '--', 'gh', 'api', 'graphql', '--input', file], context);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(context.requests.at(-1).payload.variables.input.description, 'A gateway. | AI-Assisted-By: Example at https://example.com/policy');
+  assert.equal(context.requests.at(-1).payload.variables.input.description, 'A gateway.');
   assert.equal(readFileSync(file, 'utf8'), original);
 });
 
-test('repository creation and GraphQL field variables use the same description policy', async (t) => {
+test('repository creation and GraphQL mutations send the description without a byline', async (t) => {
   const context = await fixture(t);
-  const expected = `A gateway. | ${trailer}`;
-  const created = await run(['hook', '--model', 'Example', '--', 'gh', 'repo', 'create', 'owner/repo', '--private', '--description', 'A gateway.'], context);
+  const description = 'A gateway.';
+  const created = await run(['hook', '--model', 'Example', '--', 'gh', 'repo', 'create', 'owner/repo', '--private', '--description', description], context);
   assert.equal(created.status, 0, created.stderr);
-  assert.equal(context.repository.description, expected);
+  assert.equal(context.repository.description, description);
   for (const endpoint of ['user/repos', 'orgs/owner/repos', 'repos/owner/repo/generate']) {
-    const result = await run(['hook', '--model', 'Example', '--', 'gh', 'api', endpoint, '-X', 'POST', '-f', 'name=repo', '-f', 'description=A gateway.'], context);
+    const result = await run(['hook', '--model', 'Example', '--', 'gh', 'api', endpoint, '-X', 'POST', '-f', 'name=repo', '-f', `description=${description}`], context);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(context.requests.at(-1).payload.description, expected);
+    assert.equal(context.requests.at(-1).payload.description, description);
   }
   for (const mutation of ['createRepository', 'cloneTemplateRepository', 'updateRepository']) {
     const required = mutation === 'updateRepository' ? 'repositoryId: "REPO_1"' : 'name: "repo"';
     const query = `mutation($desc: String!) { ${mutation}(input: { ${required}, description: $desc }) { repository { description } } }`;
-    const result = await run(['hook', '--model', 'Example', '--', 'gh', 'api', 'graphql', '-f', `query=${query}`, '-f', 'desc=A gateway.'], context);
+    const result = await run(['hook', '--model', 'Example', '--', 'gh', 'api', 'graphql', '-f', `query=${query}`, '-f', `desc=${description}`], context);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(context.requests.at(-1).payload.variables.desc, expected);
+    assert.equal(context.requests.at(-1).payload.variables.desc, description);
   }
 });
