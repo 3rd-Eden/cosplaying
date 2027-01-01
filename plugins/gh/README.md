@@ -65,6 +65,20 @@ An explicit `gh pr merge` body gets an `AI-Assisted-By` trailer. A subject suppl
 - The plugin stops API writes outside the approved set. For GraphQL writes, use one approved mutation per request.
 
 <details>
+<summary>Set the GitHub Pages publishing source</summary>
+
+Use `POST` to create a site or `PUT` to change its source. Supply the branch and either `/docs` or `/` as separate raw fields. The plugin checks the model and leaves both settings unchanged.
+
+```sh
+cosplaying hook --model "MODEL_ID" -- gh api --method POST repos/OWNER/REPO/pages \
+  -f 'source[branch]=main' -f 'source[path]=/docs'
+```
+
+Only `-f` and `--raw-field` are supported for these fields. The plugin blocks extra fields, query parameters, `--input`, and site deletion.
+
+</details>
+
+<details>
 <summary>Supply text to an API write</summary>
 
 This command adds an issue comment through a supported REST route. Replace `OWNER`, `REPO`, `123`, and `MODEL_ID` with the values for the intended write.

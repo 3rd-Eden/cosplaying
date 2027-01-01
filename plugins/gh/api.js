@@ -132,6 +132,7 @@ function apiRule(endpoint, method, hostname) {
     { pattern: /^gists\/[^/]+\/comments$/, methods: ['POST'], fields: ['body'] },
     { pattern: /^gists\/[^/]+\/comments\/[^/]+$/, methods: ['PATCH'], fields: ['body'] },
     { pattern: new RegExp(`^${repo}$`), methods: ['PATCH'], fields: ['description'], passthroughFields: ['name'] },
+    { pattern: new RegExp(`^${repo}/pages$`), methods: ['POST', 'PUT'], pagesSource: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/deployment_protection_rule$`), methods: ['POST'], fields: ['comment'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/pending_deployments$`), methods: ['POST'], fields: ['comment'], allowTextless: true },
     { pattern: new RegExp(`^${repo}/actions/runs/[^/]+/rerun$`), methods: ['POST'], allowTextless: true },
@@ -340,6 +341,20 @@ export function rewriteApiArgs(inputArgs, { info, context, tempFiles, readStdin 
       throw ghError(`blocked unsupported mutating gh api request: ${method} ${endpoint.value}. Inline review comment replies need the pull request number after "pulls". Use "repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies". If you do not know the number, read "pull_request_url" from "gh api repos/${missingPull[1]}/${missingPull[2]}/pulls/comments/${missingPull[3]}" through cosplaying. Do not retry through bare gh.`);
     }
     throw ghError(`blocked unsupported mutating gh api request: ${method} ${endpoint.value}. This endpoint has no safe attribution rule. Stop and ask for an approved route instead of retrying through bare gh.`);
+  }
+  if (rule.pagesSource) {
+    requireAttribution(context);
+    const fields = flagOccurrences(args, API_FIELD_FLAGS);
+    const raw = fields.filter(({ flag }) => flag === '-f' || flag === '--raw-field');
+    const hasBranch = raw.some(({ value }) => /^source\[branch\]=\S+$/.test(value));
+    const hasPath = raw.some(({ value }) => value === 'source[path]=/' || value === 'source[path]=/docs');
+    // gh accepts a field or method after -i in the same argument. Keep those flags separate.
+    const grouped = args.some((arg) => /^-i./.test(arg));
+    if (grouped || /[?#]/.test(endpoint.value) || flagOccurrences(args, API_INPUT_FLAGS).length ||
+        fields.length !== 2 || !hasBranch || !hasPath) {
+      throw ghError('Unsupported GitHub Pages source. Use separate -f "source[branch]=<branch>" and -f "source[path]=/docs" or -f "source[path]=/" flags without other fields, --input or query parameters.');
+    }
+    return { args, changed: false };
   }
   if (rule.identityOnly) {
     requireAttribution(context);
