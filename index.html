@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cosplaying · Give your coding agent a byline</title>
+  <meta name="description" content="Compare two GitHub reviews from the same account. See how a visible byline shows when a coding agent wrote the comment.">
+  <link rel="canonical" href="https://3rd-eden.github.io/cosplaying/">
+  <meta property="og:title" content="Who wrote that GitHub review?">
+  <meta property="og:description" content="Same account. Same comment. A visible byline tells readers when a coding agent helped.">
+  <meta property="og:image" content="https://3rd-eden.github.io/cosplaying/social.png">
+  <meta property="og:url" content="https://3rd-eden.github.io/cosplaying/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="mask.svg">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body id="top">
+<nav class="wrap">
+  <a class="brand" href="#top"><img width="27" height="31" src="mask.svg" alt="">cosplaying</a>
+  <a href="#review">Example</a>
+  <a href="#install">Install</a>
+  <a href="https://github.com/3rd-Eden/cosplaying">GitHub ↗</a>
+</nav>
+<main>
+<header>
+  <div class="wrap hero">
+    <div>
+      <h1>Who wrote<br>that <em>review?</em></h1>
+      <p>Your coding agent can post under your GitHub account. Give it a byline so readers can see when AI helped.</p>
+      <a class="button" href="#review">Compare comments ↓</a>
+      <a class="next" href="#install">Get started</a>
+    </div>
+    <figure><img width="920" height="613" src="byline.webp" alt="A robot lifts its mask and attaches a byline to a comment."></figure>
+  </div>
+</header>
+<section class="cream" id="review">
+  <div class="wrap">
+    <div class="sample-head"><h2>Same account. <em>Same words.</em></h2><span class="eyebrow">Example pull request #42</span></div>
+    <div class="diff"><span>upload.js</span><code>+ if (file.size &gt;= maxBytes) rejectUpload()</code></div>
+    <div class="pair">
+      <article>
+        <h3><span>Before</span> You wrote the comment</h3>
+        <div class="comment">
+          <div class="head"><i aria-hidden="true">R</i><b>river</b> commented <span aria-hidden="true">···</span></div>
+          <div class="body">A 5 MB file should pass. Can we use <code>&gt;</code> here and add a test at the limit?</div>
+        </div>
+      </article>
+      <article>
+        <h3><span>After</span> Your agent wrote it</h3>
+        <div class="comment">
+          <div class="head"><i aria-hidden="true">R</i><b>river</b> commented <span aria-hidden="true">···</span></div>
+          <div class="body" id="attributed">A 5 MB file should pass. Can we use <code>&gt;</code> here and add a test at the limit?
+            <div class="byline" id="standard">🤖 Authored by Example Model via <a href="https://github.com/3rd-eden/cosplaying">cosplaying</a>. AI Assisted text may contain mistakes, please verify.</div>
+            <div class="byline" id="custom">AI-assisted by Example Model. <a href="https://3rd-eden.github.io/cosplaying/#policy">Review policy</a></div>
+          </div>
+        </div>
+      </article>
+    </div>
+    <div class="compare">
+      <p>The byline tells readers when AI helped. Without one, they can only guess who wrote the comment.</p>
+      <fieldset><legend>Try a different byline</legend>
+        <label><input type="radio" name="style" checked><span>Default</span></label>
+        <label><input type="radio" name="style" id="team"><span>Team policy</span></label>
+      </fieldset>
+    </div>
+    <details><summary>See the Markdown the plugin sent</summary>
+      <pre class="source" id="raw-default">A 5 MB file should pass. Can we use `&gt;` here and add a test at the limit?
+
+&lt;!-- cosplaying:attribution --&gt;
+&gt; 🤖 Authored by Example Model via [cosplaying](https://github.com/3rd-eden/cosplaying). AI Assisted text may contain mistakes, please verify.
+&lt;!-- /cosplaying:attribution --&gt;</pre>
+      <pre class="source" id="raw-team">A 5 MB file should pass. Can we use `&gt;` here and add a test at the limit?
+
+&lt;!-- cosplaying:attribution --&gt;
+&gt; AI-assisted by Example Model. [Review policy](https://3rd-eden.github.io/cosplaying/#policy)
+&lt;!-- /cosplaying:attribution --&gt;</pre>
+    </details>
+  </div>
+</section>
+<section id="install">
+  <div class="wrap">
+    <span class="eyebrow">GitHub CLI · Local setup</span>
+    <h2>Give your agent <em>a byline.</em></h2>
+    <div class="columns">
+      <article>
+        <h3>1. Install in your project</h3>
+        <p>Use Node.js <code>^22.22.2 || ^24.15.0 || &gt;=26.0.0</code>. Install the GitHub CLI before your agent posts a review.</p>
+        <div class="snippet"><pre>npm install cosplaying</pre><button type="button">Copy</button></div>
+        <h3>2. Enable the plugin</h3>
+        <p>Save this as <code>.cosplaying.json</code> in the project root. If you have a plugin list, add <code>gh</code> to it. A project list replaces the user list.</p>
+        <div class="snippet"><pre>{ "plugins": ["gh"] }</pre><button type="button">Copy</button></div>
+      </article>
+      <article>
+        <h3>3. Connect your agent</h3>
+        <p>This example writes a project hook for Codex. Keep the local installation in place. The hook records the paths to Node and cosplaying.</p>
+        <div class="snippet"><pre>npx cosplaying install --harness codex --project-dir .</pre><button type="button">Copy</button></div>
+        <p>Review and approve the hook in <code>/hooks</code>. Start a new session. When your agent posts a supported comment through the hook, the <a href="https://github.com/3rd-Eden/cosplaying/tree/main/plugins/gh">GitHub CLI plugin</a> adds the byline.</p>
+        <p>For Claude Code, Cursor, Gemini CLI, OpenCode or Pi, see the <a href="https://github.com/3rd-Eden/cosplaying#connect-your-coding-agent">agent setup guide</a>.</p>
+      </article>
+    </div>
+    <details open id="preview">
+      <summary>Preview the comment without posting to GitHub</summary>
+      <p>After step 2, save this as <code>preview.mjs</code>. It uses the project settings and an example model name. You can skip the hook install for this check.</p>
+      <div class="snippet"><pre>import { annotateMarkdown } from 'cosplaying/attribution';
+import { loadConfig } from 'cosplaying/config';
+
+const { markdown, link, variables } = loadConfig();
+const comment = 'A 5 MB file should pass. Can we use `&gt;` here and add a test at the limit?';
+
+process.stdout.write(annotateMarkdown(comment, {
+  model: 'Example Model',
+  template: markdown,
+  link,
+  variables,
+}));</pre><button type="button">Copy</button></div>
+      <div class="snippet"><pre>node preview.mjs</pre><button type="button">Copy</button></div>
+      <p>Look for the original question followed by a byline that names Example Model. The HTML comments mark the block in Markdown.</p>
+    </details>
+  </div>
+</section>
+<section class="cream" id="policy">
+  <div class="wrap">
+    <span class="eyebrow">Example team policy</span>
+    <h2>Who checks <em>the review?</em></h2>
+    <div class="columns">
+      <div>
+        <blockquote>Our agents can suggest changes. A maintainer checks the suggestion against the requirements and tests before accepting it.</blockquote>
+        <p>In this example, a reviewer still needs to check whether the upload limit includes files of exactly 5 MB.</p>
+        <p>The default byline links to cosplaying. To show your own policy, change the link and its label together.</p>
+      </div>
+      <div>
+        <p>Try this example in <code>.cosplaying.json</code>. Replace the example URL with your own before you use it for real reviews.</p>
+        <div class="snippet"><pre>{
+  "plugins": ["gh"],
+  "link": "https://3rd-eden.github.io/cosplaying/#policy",
+  "attribution": {
+    "templates": {
+      "markdown": "&gt; AI-assisted by {model}. [Review policy]({link})"
+    }
+  }
+}</pre><button type="button">Copy</button></div>
+        <p>Run the <a href="#preview">local preview</a> again. The link now reads “Review policy”.</p>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="wrap scope">
+  <h2>What gets <em>a byline?</em></h2>
+  <p>Only supported writes sent through cosplaying. It uses the identity supplied for the write. If the model is unavailable, the hook can show the agent name. A byline discloses assistance. It cannot prove authorship.</p>
+  <p>Core includes the <a href="https://github.com/3rd-Eden/cosplaying/tree/main/plugins/git">Git</a> and <a href="https://github.com/3rd-Eden/cosplaying/tree/main/plugins/gh">GitHub CLI</a> plugins. Other tools use <a href="https://github.com/3rd-Eden/cosplaying#develop-a-plugin">independent plugins</a>.</p>
+</section>
+</main>
+<footer class="wrap"><span>cosplaying · MIT</span><a href="https://github.com/3rd-Eden/cosplaying">Source ↗</a><a href="#top">Back to top ↑</a></footer>
+<script type="module">
+  for (const button of document.querySelectorAll('.snippet button')) {
+    button.addEventListener('click', async function copy() {
+      try {
+        await navigator.clipboard.writeText(button.previousElementSibling.innerText);
+        button.textContent = 'Copied';
+      } catch {
+        button.textContent = 'Select text';
+      }
+      setTimeout(() => { button.textContent = 'Copy' }, 1800);
+    });
+  }
+</script>
+</body>
+</html>
