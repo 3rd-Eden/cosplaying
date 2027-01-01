@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { Kind, parse } from 'graphql';
 import {
+  annotateRepositoryDescription,
   API_FIELD_FLAGS,
   API_INPUT_FLAGS,
   apiFieldOccurrences,
@@ -13,6 +14,7 @@ import {
   replaceOccurrence,
 } from './shared.js';
 
+const REPOSITORY_DESCRIPTION_MUTATIONS = new Set(['createRepository', 'cloneTemplateRepository', 'updateRepository']);
 const GRAPHQL_ACTION_MUTATIONS = new Set(['resolveReviewThread', 'unresolveReviewThread']);
 const GRAPHQL_IDENTITY_MUTATIONS = new Set([
   'copyProjectV2', 'createLinkedBranch', 'createProjectV2', 'createProjectV2IssueField',
@@ -42,8 +44,6 @@ const GRAPHQL_CONTENT_MUTATIONS = new Map([
   ['createProjectV2Field', ['description']],
   ['createProjectV2StatusUpdate', ['body']],
   ['createPullRequest', ['body']],
-  ['createRepository', ['description']],
-  ['cloneTemplateRepository', ['description']],
   ['approveDeployments', ['comment']],
   ['rejectDeployments', ['comment']],
   ['createSponsorsListing', ['fullDescription']],
@@ -67,7 +67,6 @@ const GRAPHQL_CONTENT_MUTATIONS = new Map([
   ['updatePullRequest', ['body']],
   ['updatePullRequestReview', ['body']],
   ['updatePullRequestReviewComment', ['body']],
-  ['updateRepository', ['description']],
   ['updateUserList', ['description']]
 ]);
 const GRAPHQL_TRAILER_MUTATIONS = new Map([
@@ -109,7 +108,7 @@ function graphqlMutation(query) {
   if (!field) throw ghError('blocked unsupported mutating gh api request: POST graphql. cosplaying needs one direct mutation field with an approved attribution rule; do not retry through bare `gh`.');
   const name = field.name.value;
   if (GRAPHQL_IDENTITY_MUTATIONS.has(name)) return { name, identityOnly: true };
-  const textFields = GRAPHQL_CONTENT_MUTATIONS.get(name) || [];
+  const textFields = REPOSITORY_DESCRIPTION_MUTATIONS.has(name) ? ['description'] : GRAPHQL_CONTENT_MUTATIONS.get(name) || [];
   const trailerRule = GRAPHQL_TRAILER_MUTATIONS.get(name);
   if (!textFields.length && !trailerRule) {
     throw ghError(`blocked unsupported mutating gh api request: POST graphql. cosplaying has no attribution rule for "${name}"; stop and ask for an approved route instead of retrying through bare gh.`);
@@ -165,24 +164,23 @@ function readGraphqlField(occurrence, readStdin) {
 /**
  * Adds attribution to the approved text fields of one GraphQL input object.
  *
- * Markdown fields are passed through the byline helper. A commit-message field receives the Git trailer. Review comments and threads on `addPullRequestReview` are attributed one body at a time. The object is updated in place.
+ * Repository descriptions receive a single line of text. Other content fields receive a Markdown byline. A commit message receives the Git trailer.
  *
  * @param {Record<string, unknown>} input GraphQL `input` object. Fields are replaced in this object.
  * @param {object} mutation Rule from {@link graphqlMutation}. `fields`, `allowedFields`, `name`, and `trailerRule` select the edits.
- * @param {object} context Hook context.
- * @param {{annotateMarkdown: function(string): string}} context.attribution Helper that appends the Markdown byline.
+ * @param {function(string): string} annotate Attribution for this mutation.
  * @param {string} [trailer] Rendered `AI-Assisted-By` line for a commit mutation. Omitted for Markdown mutations.
  * @returns {boolean} True when a field was rewritten.
  * @throws {CosplayError} The input contains a text field this mutation does not allow, or a value is not the expected string, array, or object.
  */
-function annotateGraphqlInput(input, mutation, context, trailer) {
+function annotateGraphqlInput(input, mutation, annotate, trailer) {
   const unsupported = Object.keys(input).find((field) => GRAPHQL_TEXT_FIELDS.has(field) && !mutation.allowedFields.includes(field));
   if (unsupported) throw ghError(`gh api graphql mutation "${mutation.name}" does not support the "${unsupported}" text field.`);
   let changed = false;
   for (const field of mutation.fields || []) {
     if (!Object.hasOwn(input, field)) continue;
     if (typeof input[field] !== 'string') throw ghError(`gh api graphql needs a string value for "${field}" in mutation "${mutation.name}".`);
-    input[field] = context.attribution.annotateMarkdown(input[field]);
+    input[field] = annotate(input[field]);
     changed = true;
   }
   if (mutation.name === 'addPullRequestReview') {
@@ -191,7 +189,7 @@ function annotateGraphqlInput(input, mutation, context, trailer) {
       if (!Array.isArray(input[field])) throw ghError(`gh api graphql review input "${field}" must be an array.`);
       for (const [index, entry] of input[field].entries()) {
         if (!isRecord(entry) || typeof entry.body !== 'string') throw ghError(`gh api graphql review input ${field}[${index}] must contain a string body.`);
-        entry.body = context.attribution.annotateMarkdown(entry.body);
+        entry.body = annotate(entry.body);
       }
       changed = true;
     }
@@ -292,11 +290,14 @@ export function rewriteGraphqlArgs(inputArgs, { context, tempFiles, readStdin })
     return { args, changed };
   }
 
+  const annotate = REPOSITORY_DESCRIPTION_MUTATIONS.has(mutation.name)
+    ? (text) => annotateRepositoryDescription(text, context)
+    : context.attribution.annotateMarkdown;
   if (mutation.inputVariable) {
     if (!inputs.length) throw ghError(`gh api graphql mutation "${mutation.name}" uses an input variable. Pass one --input JSON object with "variables.${mutation.inputVariable}" as an object.`);
     const input = isRecord(request.variables) ? request.variables[mutation.inputVariable] : undefined;
     if (!isRecord(input)) throw ghError(`gh api graphql mutation "${mutation.name}" needs "variables.${mutation.inputVariable}" as an object in the --input JSON file.`);
-    changed = annotateGraphqlInput(input, mutation, context, trailer);
+    changed = annotateGraphqlInput(input, mutation, annotate, trailer);
     if (changed || requestInput.fromStdin) {
       replaceOccurrence(args, inputs[0], tempFiles.write(`${JSON.stringify(request, null, 2)}\n`, '.json'));
       changed = true;
@@ -310,7 +311,7 @@ export function rewriteGraphqlArgs(inputArgs, { context, tempFiles, readStdin })
       if (typeof request.variables[variable] !== 'string') {
         throw ghError(`gh api graphql needs a string value for "${variable}" (${field}). Add "variables.${variable}" to the --input JSON object, using the user's text, then retry.`);
       }
-      request.variables[variable] = context.attribution.annotateMarkdown(request.variables[variable]);
+      request.variables[variable] = annotate(request.variables[variable]);
     }
     replaceOccurrence(args, inputs[0], tempFiles.write(`${JSON.stringify(request, null, 2)}\n`, '.json'));
     changed = true;
@@ -325,9 +326,9 @@ export function rewriteGraphqlArgs(inputArgs, { context, tempFiles, readStdin })
       for (const occurrence of bodyOccurrences) {
         if (['-F', '--field'].includes(occurrence.flag) && occurrence.value?.startsWith('@')) {
           const input = readTextFile(occurrence.value.slice(1), readStdin);
-          replaceOccurrence(args, occurrence, `${occurrence.key}=@${tempFiles.write(context.attribution.annotateMarkdown(input.text), path.extname(occurrence.value.slice(1)) || '.md')}`);
+          replaceOccurrence(args, occurrence, `${occurrence.key}=@${tempFiles.write(annotate(input.text), path.extname(occurrence.value.slice(1)) || '.md')}`);
         } else {
-          replaceOccurrence(args, occurrence, `${occurrence.key}=${context.attribution.annotateMarkdown(occurrence.value)}`);
+          replaceOccurrence(args, occurrence, `${occurrence.key}=${annotate(occurrence.value)}`);
         }
         changed = true;
       }

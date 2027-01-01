@@ -2,6 +2,7 @@ import path from 'node:path';
 import { block, help } from 'cosplaying/plugin';
 import { rewriteApiArgs } from './api.js';
 import {
+  annotateRepositoryDescription,
   createTempFiles,
   flagOccurrences,
   ghError,
@@ -153,26 +154,6 @@ function annotateFileOccurrence(args, occurrence, context, tempFiles, readStdin)
 }
 
 /**
- * Attributes text that was passed directly on a command flag.
- *
- * The flag value is replaced in `args`. A missing value is left for the caller to reject.
- *
- * @param {string[]} args Mutable `gh` arguments.
- * @param {{flag: string, index: number, valueIndex: number, inline: boolean, attached?: boolean, value?: string}} occurrence Parsed text flag from {@link flagOccurrences}.
- * @param {object} context Hook context.
- * @param {{annotateMarkdown: function(string): string}} context.attribution Helper that appends the Markdown byline.
- * @returns {boolean} True when the flag value changed. False when the value is missing or the attributed text is identical.
- * @throws {CosplayError} The text cannot be attributed.
- */
-function annotateValueOccurrence(args, occurrence, context) {
-  if (occurrence.value === undefined) return false;
-  const output = context.attribution.annotateMarkdown(occurrence.value);
-  if (output === occurrence.value) return false;
-  replaceOccurrence(args, occurrence, output);
-  return true;
-}
-
-/**
  * Turns a pull-request template flag into an attributed `--body-file`.
  *
  * `gh` would expand the template itself, and that expansion would not contain the byline. The template is read here, attributed, and passed as a body file so the text `gh` sends is the attributed text.
@@ -265,7 +246,12 @@ function rewriteGhArgs(inputArgs, context) {
 
     for (const occurrence of valueOccurrences) {
       if (occurrence.value === undefined) throw ghError(`${occurrence.flag} needs a value. Pass it after the flag or as "${occurrence.flag}=<value>".`);
-      changed = annotateValueOccurrence(args, occurrence, context) || changed;
+      const output = info.path === 'repo create' || info.path === 'repo edit'
+        ? annotateRepositoryDescription(occurrence.value, context)
+        : context.attribution.annotateMarkdown(occurrence.value);
+      if (output === occurrence.value) continue;
+      replaceOccurrence(args, occurrence, output);
+      changed = true;
     }
     for (const occurrence of fileOccurrences) changed = annotateFileOccurrence(args, occurrence, context, tempFiles, readStdin) || changed;
     if (templateOccurrences.length && !valueOccurrences.length && !fileOccurrences.length) {

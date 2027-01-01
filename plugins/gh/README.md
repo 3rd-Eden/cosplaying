@@ -51,6 +51,12 @@ When it adds attribution to a file, the plugin gives `gh` a temporary copy with 
 
 Supply the final text through a supported option. The plugin stops a write that requires text when the input is missing. A review without a body gets a body with attribution only. For supported text writes, use the CLI because `--web` and `-w` are blocked. Commands outside the plugin's supported command list pass through.
 
+### Repository descriptions
+
+For `gh repo create`, `gh repo edit`, and the corresponding REST and GraphQL requests, the plugin adds ` | ` and the configured `AI-Assisted-By` trailer to the description. If the description already ends with the same trailer and separator, the plugin keeps one copy.
+
+The description with attribution must fit on one line and contain at most 350 characters. If the text is too long or contains control characters, the plugin stops the write. Shorten the description or the trailer template, or remove the control characters.
+
 ### Pull request merge messages
 
 An explicit `gh pr merge` body gets an `AI-Assisted-By` trailer. A subject supplied without a body gets a body with the trailer. The subject stays intact. The plugin rejects explicit merge messages with `--rebase`. A merge without explicit message options passes through.
@@ -59,7 +65,7 @@ An explicit `gh pr merge` body gets an `AI-Assisted-By` trailer. A subject suppl
 
 `gh api` adds attribution to selected REST routes and GraphQL mutations. See the [REST rules](api.js) and [GraphQL rules](graphql.js) for the exact routes and fields.
 
-- Supported text fields get a Markdown byline. Git commit messages get an `AI-Assisted-By` trailer.
+- Repository descriptions get a single line of text with attribution. Git commit messages get an `AI-Assisted-By` trailer. Other supported text fields get a Markdown byline.
 - Selected reviewer requests and Git object writes require a model and have no byline.
 - GET, HEAD, OPTIONS, and GraphQL queries pass through. Selected POST requests also pass through, including workflow run approvals, reruns, Markdown rendering, and release note generation.
 - The plugin stops API writes outside the approved set. For GraphQL writes, use one approved mutation per request.
