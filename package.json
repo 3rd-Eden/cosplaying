@@ -1,6 +1,6 @@
 {
   "name": "cosplaying",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Show readers when your coding agent wrote a comment. Add an AI byline with the model name and a policy link through Git, GitHub CLI or a custom plugin.",
   "keywords": [
     "ai-attribution",
